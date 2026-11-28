@@ -1,0 +1,28 @@
+name: Bug report
+description: Something is broken or gives a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: Request or steps
+      description: The plain-English request you typed, or the steps to reproduce.
+      placeholder: Simulate Trp-cage (1L2Y) in water at 300 K for 50 ps...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error, log or failed check
+      description: Paste the error, the server log, or the check that failed. Remove any API keys.
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: macOS 15, M2, commit abc1234

@@ -177,6 +177,10 @@ The goal is 10/10 on all three tracks. Ticked items are done.
 - [ ] Security review (sandboxing, secrets, network exposure)
 - [ ] User documentation and a versioned release
 
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and the [good first issues](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) for places to start.
+
 ## License
 
 [MIT](LICENSE)

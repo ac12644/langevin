@@ -1,0 +1,27 @@
+name: New simulation type
+description: Propose science Langevin should support (a molecule, interface, property or method)
+labels: [enhancement, science]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: Example request
+      description: How would a researcher ask for it in plain English?
+      placeholder: What is the surface tension of a CTAB monolayer at 50 Å² per molecule?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What should come out?
+      description: Properties, plots or analyses the report should contain.
+  - type: textarea
+    id: validation
+    attributes:
+      label: How do we know it's right?
+      description: Reference values, experiments or papers to check against, and which checks would catch a bad run.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Force field and method notes
+      description: Parameters, force fields or tools needed (conda-forge only).
