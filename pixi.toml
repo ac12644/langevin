@@ -1,0 +1,27 @@
+[workspace]
+name = "langevin"
+channels = ["conda-forge"]
+platforms = ["osx-arm64"]
+
+# Shared simulation core. Deliberately no ambertools / openmmforcefields / packmol:
+# none has a win-64 build. Ligands go through OpenFF Sage + NAGL charges instead.
+[dependencies]
+python = "3.12.*"
+openmm = ">=8.6.1"
+pdbfixer = "*"
+openff-toolkit-base = ">=0.19"
+openff-nagl = "*"
+openff-nagl-models = "*"
+openff-interchange-base = "*"
+openff-forcefields = "*"
+rdkit = "*"
+mdanalysis = ">=2.8"
+mdtraj = "*"
+fastapi = ">=0.165.0,<0.166"
+uvicorn = ">=0.54.0,<0.55"
+anthropic = ">=2.14.0,<3"
+pytest = ">=9.2.0,<10"
+
+[tasks]
+serve = { cmd = "python -m langevin.app", env = { PYTHONPATH = "backend" } }
+test = { cmd = "pytest backend/tests -q", env = { PYTHONPATH = "backend" } }

@@ -1,0 +1,23 @@
+# Environment and secrets
+.pixi/
+.env
+.claude/settings.local.json
+
+# Run data and database (large, machine-specific)
+workspace/
+
+# Private working material (stays on disk, guides development)
+reports/
+research_notes/
+docs/plan/
+CLAUDE.md
+
+# Python and tooling caches
+__pycache__/
+.pytest_cache/
+*.log
+
+# OS and editors
+.DS_Store
+.vscode/
+.idea/

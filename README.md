@@ -1,0 +1,182 @@
+# Langevin
+
+**Plain-English molecular dynamics you can verify.**
+
+Describe a simulation in a sentence. Langevin plans it, builds the system, runs it with OpenMM, analyses the trajectory and writes a report. Code checks every number in the report, and every number links to the file it came from.
+
+> "What surface pressure does an SDS monolayer give at the air-water interface at 45 Å² per molecule and 300 K?"
+>
+> → Surface tension 30.4 ± 2.6 mN/m, surface pressure 23.4 ± 3.3 mN/m against a matched pure-water control. 24 checks passed, 2 warnings, 0 failed.
+
+![Langevin walkthrough: type a request, approve the plan and the prepared structure, watch the run live, then read the evidence-checked report](docs/demo.gif)
+
+---
+
+## How it works
+
+```
+ your question
+      │
+      ▼
+  1. Plan       Claude turns the request into a structured study plan
+      │
+      ▼
+  2. Check      code checks the plan (force field, box size, cutoff, run length, budget)
+      │
+      ▼
+  3. Approve    you review the plan and the built system, edit or reject
+      │
+      ▼
+  4. Run        OpenMM: minimise → heat → equilibrate → production, with live charts
+      │
+      ▼
+  5. Verify     code checks the run (energy, temperature, density, convergence)
+      │
+      ▼
+  6. Report     Claude writes it; code rejects any number not traceable to a computed result
+```
+
+**Ground rule:** a language model never decides whether a simulation is valid. The checks are code, they are graded by severity, and a failed check withholds the results.
+
+## What it can simulate
+
+| Study | Example request | What you get |
+|---|---|---|
+| **Proteins in water** | "Simulate Trp-cage (1L2Y) at 300 K for 50 ps and tell me how stable the fold is" | RMSD, RMSF, radius of gyration, native contacts (Q), secondary structure, H-bonds |
+| **Air-water interfaces** | "Surface tension of pure water at 300 K" | Surface tension (test-area method), density profile |
+| **Surfactant monolayers** (SDS, DPC, LDAO) | "Surface pressure of SDS at 45 Å² per molecule" | Surface pressure against a matched water control, tail tilt, layer separation, desorption |
+
+Other features:
+- **Replicas.** One click runs ×3 with new random seeds. Error bars then come from the spread between runs, not from a single trajectory.
+- **Queue.** Runs wait their turn. Identical replicas skip re-approval.
+- **Remote runs.** Long jobs can go over ssh to a GPU machine.
+- **Audit trail.** Every step is logged in a hash-chained, tamper-evident record.
+- **3D viewer.** Watch the trajectory in the browser.
+
+## Quick start
+
+Needs macOS on Apple Silicon and [pixi](https://pixi.sh).
+
+```bash
+pixi install                    # the simulation environment (~2 GB)
+cp .env.example .env            # then add your ANTHROPIC_API_KEY
+pixi run serve                  # prints a link: open it in your browser
+```
+
+Without an API key it still works, using a simple rule-based planner and a template report.
+
+```bash
+pixi run test                       # unit tests
+pixi run python checks/phase0.py    # environment check
+pixi run python checks/calibrate.py # check thresholds against finished runs
+```
+
+## Settings
+
+Set in `.env` or the shell.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Claude for planning and reports | none (rule-based planner) |
+| `LANGEVIN_MODEL` | Claude model | `claude-sonnet-5-5` |
+| `LANGEVIN_PORT` / `LANGEVIN_TOKEN` | Server port and login token | random |
+| `LANGEVIN_WORKSPACE` | Where runs and the database live | `./workspace` |
+| `LANGEVIN_REMOTE_HOST` | ssh host for remote runs (unset = local) | local |
+| `LANGEVIN_REMOTE_PYTHON` / `_DIR` / `_MAX_PS` | Remote Python, work folder, time budget | `python3`, `~/langevin-jobs`, 100 ns |
+
+## Project layout
+
+```
+backend/langevin/
+  app.py         web server and API
+  pipeline.py    the run: plan → check → approve → build → run → verify → report
+  llm.py         Claude: planning and report writing
+  plan.py        study plan schema and plan checks
+  sim.py         OpenMM: preparation, system building, the simulation job
+  interface.py   air-water slabs, surfactant monolayers, surface tension
+  analysis.py    trajectory analysis
+  gates.py       run checks and thresholds
+  replicas.py    statistics across replica runs
+  report.py      evidence-checked reports
+  runner.py      local and remote (ssh) job execution
+  store.py       SQLite database and audit log
+frontend/index.html   the browser app
+checks/               environment and calibration checks
+docs/                 calibration notes
+workspace/            runs and database (not in git)
+```
+
+## Results so far
+
+| Check | Langevin | Reference |
+|---|---|---|
+| Water surface tension, TIP3P, 300 K | 53.7 ± 2.0 mN/m | 52.3 mN/m (Vega & de Miguel 2007) |
+| SDS surface pressure, 45 Å² | 23.4 ± 3.3 mN/m | single run; repeats pending |
+| Protein check thresholds | 24 calibration runs, 5 proteins, 0 false failures | see `docs/calibration.md` |
+| Single-run vs replica error bars | single-run RMSD error 9.8× too small | why replicas matter |
+
+---
+
+## Milestones
+
+The goal is 10/10 on all three tracks. Ticked items are done.
+
+### Track 1: Demo (now 8/10)
+
+- [x] Plain English to verified report, end to end in the browser
+- [x] Code checks graded by severity; failed checks withhold results
+- [x] Every report number clickable to its source file
+- [x] Proteins and surfactant monolayers
+- [x] Replicas with between-run error bars
+- [x] 3D trajectory viewer and live charts
+- [ ] SDS surface pressure–area curve compared with published data *(running)*
+- [ ] Guided first-run tour and example gallery
+- [ ] One-page shareable report (PDF or link)
+- [ ] Polished frontend (components instead of one HTML file)
+
+### Track 2: Research tool (now 4/10)
+
+**Trust the numbers**
+- [x] Protein thresholds calibrated on reference runs
+- [x] Surface tension validated against literature for water
+- [ ] Interface thresholds calibrated (currently estimates, marked "(E)")
+- [ ] Planner benchmark: a fixed set of requests with expected plans, scored on every change
+- [ ] Repeat SDS points to 3 replicas each
+
+**Bigger and longer**
+- [x] Remote runner over ssh (tested against a simulated server)
+- [ ] First real job on a GPU machine
+- [ ] Slurm/HPC job submission
+- [ ] Nanosecond-scale runs and larger systems (100k+ atoms)
+
+**Broader science**
+- [ ] More surfactants and mixtures, at user-chosen concentrations
+- [ ] Oil-water and solid-liquid interfaces
+- [ ] Membranes and lipid bilayers
+- [ ] Small molecules and ligands (OpenFF Sage)
+- [ ] Coarse-grained models (Martini)
+- [ ] Adsorption and porous materials
+- [ ] Parameter sweeps planned and run as one study
+
+**Knowledge and memory**
+- [ ] Literature search with citations (RAG over papers), cited in plans and reports
+- [ ] Memory across studies: reuse past runs, settings and lessons
+- [ ] Export runs for publication (RO-Crate provenance package)
+
+### Track 3: Production (now 2/10)
+
+- [x] Version control (git)
+- [x] Tamper-evident audit log
+- [ ] Continuous integration: tests and environment check on every change
+- [ ] Desktop app with a one-click installer
+- [ ] AI-assistant access (MCP server) behind the same checks and approvals
+- [ ] Multi-user: accounts, roles, shared projects
+- [ ] Durable job worker that survives restarts
+- [ ] Windows support
+- [ ] Monitoring, error reporting and backups
+- [ ] Security review (sandboxing, secrets, network exposure)
+- [ ] User documentation and a versioned release
+
+## License
+
+[MIT](LICENSE)

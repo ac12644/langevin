@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Langevin</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/molstar@5.13.1/build/viewer/molstar.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+<style>
+:root{--bg:#f6f6f3;--panel:#fff;--ink:#1b1d1f;--muted:#666b70;--line:#e2e2dd;--accent:#2d59cf;--accent-ink:#fff;
+  --pass:#1d7f46;--warn:#9a6412;--fail:#b8352a;--chip:#eef0f2;--you:#e9efff;--hl:#fff7e0}
+@media (prefers-color-scheme:dark){:root{--bg:#131416;--panel:#1b1d20;--ink:#e7e7e4;--muted:#9ba0a6;--line:#2d3034;
+  --accent:#7ea4ff;--accent-ink:#0d1220;--pass:#58c48f;--warn:#e3ad54;--fail:#f07264;--chip:#25282c;--you:#1e2740;--hl:#2e2818}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,textarea,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 11px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+textarea,input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+a{color:var(--accent)}
+.app{display:grid;grid-template-columns:250px minmax(380px,1fr) minmax(440px,1.05fr);height:100vh}
+aside{border-right:1px solid var(--line);background:var(--panel);padding:14px;overflow:auto}
+main{overflow:auto;display:flex;flex-direction:column}
+.right{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-width:0}
+h1{font-size:17px;margin:0 0 2px} .muted{color:var(--muted)} .small{font-size:12px}
+#runs{list-style:none;padding:0;margin:12px 0 0}
+#runs li{padding:7px 8px;border-radius:6px;cursor:pointer;margin-bottom:2px}
+#runs li:hover{background:var(--chip)} #runs li.on{background:var(--you)}
+#runs .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-block;padding:0 7px;border-radius:9px;font-size:11.5px;background:var(--chip);white-space:nowrap}
+.chip.pass{color:var(--pass)} .chip.warn{color:var(--warn)} .chip.fail{color:var(--fail)}
+.chip.you{background:var(--accent);color:var(--accent-ink)}
+.head{padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:2}
+.head .row{display:flex;gap:8px;align-items:center}
+.bar{height:5px;background:var(--chip);border-radius:3px;margin-top:8px;overflow:hidden}
+.bar>div{height:100%;background:var(--accent);width:0}
+#banner{display:none;margin-top:8px;padding:6px 10px;border-radius:6px;background:var(--hl);font-weight:600}
+#timeline{padding:12px 16px;flex:1}
+.item{margin:0 0 10px}
+.msg{padding:8px 11px;border-radius:8px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap}
+.msg.user{background:var(--you);border-color:transparent;margin-left:15%}
+.msg.refusal{border-color:var(--warn)} .msg.error{border-color:var(--fail);color:var(--fail)}
+.step{font-size:13px;color:var(--muted);display:flex;gap:6px}
+.step .ok{color:var(--pass)} .step .bad{color:var(--fail)}
+.gate{font-size:12.5px;color:var(--muted);margin:0 0 3px 0}
+.card{border:2px solid var(--accent);border-radius:9px;background:var(--panel);padding:12px}
+.card.done{border-color:var(--line)}
+.card h3{margin:0 0 6px;font-size:15px}
+.card table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}
+.card td{padding:3px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.card td:first-child{color:var(--muted);width:42%}
+.card input,.card select{padding:2px 6px}
+.card .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.del{background:var(--hl);padding:6px 8px;border-radius:6px;margin:6px 0}
+#composer{display:none;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel);gap:8px}
+#viewer{position:relative;height:330px;flex:none;border-bottom:1px solid var(--line);background:var(--bg)}
+#viewer .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+.tabs{display:flex;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none}
+.tabs button.on{border-bottom-color:var(--accent);font-weight:600}
+.panel{display:none;padding:12px 14px;overflow:auto;flex:1} .panel.on{display:block}
+.plot{margin-bottom:6px}
+table.list{border-collapse:collapse;width:100%;font-size:12.5px}
+table.list td,table.list th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.report h3{font-size:15px;margin:14px 0 4px}
+a.claim{background:var(--you);padding:0 3px;border-radius:4px;text-decoration:none}
+#drawer{display:none;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;background:var(--bg)}
+code{font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1 id="home" title="Home: open the latest run" style="cursor:pointer">Langevin</h1>
+    <div id="health" class="small muted">connecting…</div>
+    <p class="small muted" style="margin:12px 0 4px">Describe a simulation</p>
+    <textarea id="prompt" rows="4" placeholder="Simulate Trp-cage (1L2Y) in water at 300 K for 50 ps and tell me how stable the fold is"></textarea>
+    <button id="start" class="primary" style="margin-top:6px;width:100%">Start run</button>
+    <ul id="runs"></ul>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div class="row"><b id="title" style="flex:1">No run selected</b><span id="status" class="chip"></span>
+        <button id="rerun" style="display:none" title="Same plan and seed">Re-run</button><button id="replica" style="display:none" title="Same plan, 3 new random seeds: independent replicas, run one after another">Replicas ×3</button><button id="cancel" style="display:none">Cancel</button></div>
+      <div id="progress" class="small muted" style="display:none"><div class="bar"><div></div></div><span></span></div>
+      <div id="banner" role="status"></div>
+    </div>
+    <div id="timeline" aria-live="polite"></div>
+    <div id="composer"><textarea id="reply" rows="2" placeholder="Reply…"></textarea><button id="send" class="primary">Send</button></div>
+  </main>
+
+  <section class="right">
+    <div id="viewer"><div class="empty">The structure appears here after preparation.</div></div>
+    <div class="tabs" role="tablist">
+      <button data-tab="charts" class="on">Charts</button><button data-tab="gates">Gates</button>
+      <button data-tab="report">Report</button><button data-tab="files">Files</button><button data-tab="log">Log</button>
+    </div>
+    <div id="charts" class="panel on"><p class="muted small">Live thermodynamics appear while the simulation runs.</p>
+      <div id="p-temp" class="plot"></div><div id="p-pot" class="plot"></div><div id="p-dens" class="plot"></div>
+      <div id="p-rmsd" class="plot"></div><div id="p-rg" class="plot"></div><div id="p-rmsf" class="plot"></div><div id="p-q" class="plot"></div><div id="p-helix" class="plot"></div></div>
+    <div id="gates" class="panel"></div>
+    <div id="report" class="panel report"><p class="muted">No report yet.</p></div>
+    <div id="files" class="panel"></div>
+    <div id="log" class="panel"></div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/molstar@5.13.1/build/viewer/molstar.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, body) {
+  const r = await fetch('/api' + path, body === undefined ? {} :
+    {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+const ACTIVE = ['planning','awaiting_input','awaiting_approval','preparing','queued','running','verifying'];
+const RUNG = {1:'Static checks', 2:'Early run', 3:'Physical validity', 4:'Statistics', 5:'Evidence'};
+const PLAN_FIELDS = {
+  protein: [['pdb_id','PDB ID','text'],['temperature_K','Temperature (K)'],['pressure_bar','Pressure (bar)'],
+  ['ph','pH'],['timestep_fs','Time step (fs)'],['constraints','Constraints',['None','HBonds','AllBonds','HAngles']],
+  ['cutoff_nm','Cutoff (nm)'],['padding_nm','Box padding (nm)'],['ionic_strength_M','Ionic strength (M)'],
+  ['nvt_ps','Restrained NVT (ps)'],['npt_ps','NPT (ps)'],['production_ps','Production (ps)'],
+  ['report_interval_ps','Frame interval (ps)'],['seed','Random seed'],['focus_residues','Focus residues (e.g. 72-76)','text'],['reproducible','Bit-for-bit reproducible (slow, CPU)',['false','true']]],
+  interface: [['surfactant','Surfactant',['SDS','DPC','LDAO','none']],['n_per_interface','Molecules per interface'],
+  ['area_per_molecule_A2','Area per molecule (Å²)'],['water_nm','Water slab (nm)'],['vacuum_nm','Vacuum each side (nm)'],
+  ['temperature_K','Temperature (K)'],['timestep_fs','Time step (fs)'],['cutoff_nm','Cutoff (nm)'],
+  ['nvt_ps','NVT, start (ps)'],['npt_ps','NVT equilibration (ps)'],['production_ps','Production (ps)'],
+  ['report_interval_ps','Sample interval (ps)'],['seed','Random seed']]};
+const FF_LABEL = {'amber14sb-tip3p': 'Amber14SB protein, TIP3P water', 'charmm36-tip3p': 'CHARMM36 (validated surfactant parameters), CHARMM TIP3P water'};
+
+let cur = null, es = null, S = null, charts = {}, viewer = null, viewerQ = Promise.resolve();
+const fresh = () => ({status: '', gates: [], cards: {}, steps: {}, viewer: '', chartAt: 0, kind: 'protein'});
+
+// ---------- runs list ----------
+const PAGE = 20;
+let shown = PAGE, moreRuns = false, loadingRuns = false;
+async function refreshRuns() {
+  try {
+    const {runs, more, waiting} = await api(`/runs?limit=${shown}`);
+    moreRuns = more;
+    $('#runs').innerHTML = runs.map(r => `<li data-id="${esc(r.id)}" class="${r.id === cur ? 'on' : ''}">
+      <div class="p">${esc(r.prompt)}</div>
+      <span class="chip ${r.pending || r.status === 'awaiting_input' ? 'you' : ''}">${r.pending || r.status === 'awaiting_input' ? 'needs you' : esc(r.status)}</span></li>`).join('')
+      + (more ? '<li class="small muted" data-more>Scroll for older runs…</li>' : '');
+    document.title = (waiting ? `(${waiting}) ` : '') + 'Langevin';
+    const a = $('aside');  // a tall screen with nothing to scroll: keep filling it
+    if (more && a.scrollHeight <= a.clientHeight) setTimeout(a.onscroll, 0);
+  } catch (e) { $('#health').textContent = 'Not connected: open the link printed by the server.'; }
+}
+$('aside').onscroll = async () => {  // load the next page only when scrolled to the end
+  const a = $('aside');
+  if (!moreRuns || loadingRuns || a.scrollTop + a.clientHeight < a.scrollHeight - 40) return;
+  loadingRuns = true; shown += PAGE;
+  try { await refreshRuns(); } finally { loadingRuns = false; }
+};
+$('#runs').onclick = e => { const li = e.target.closest('li[data-id]'); if (li) select(li.dataset.id); };
+$('#start').onclick = async () => {
+  const prompt = $('#prompt').value.trim() || $('#prompt').placeholder;
+  $('#start').disabled = true;
+  try { const r = await api('/runs', {prompt}); $('#prompt').value = ''; await refreshRuns(); select(r.id); }
+  catch (e) { alertBox(e.message); } finally { $('#start').disabled = false; }
+};
+function alertBox(t) { add(`<div class="msg error">${esc(t)}</div>`); }
+
+// ---------- selecting a run (one code path: replay every event) ----------
+function select(id) {
+  if (es) es.close();
+  cur = id; S = fresh();
+  Object.values(charts).forEach(c => c.destroy()); charts = {};
+  ['#p-temp','#p-pot','#p-dens','#p-rmsd','#p-rg','#p-rmsf','#p-q','#p-helix'].forEach(s => $(s).innerHTML = '');
+  $('#timeline').innerHTML = ''; $('#gates').innerHTML = ''; $('#files').innerHTML = ''; $('#log').innerHTML = '';
+  $('#report').innerHTML = '<p class="muted">No report yet.</p>';
+  $('#progress').style.display = 'none';
+  $('#viewer').innerHTML = '<div class="empty">The structure appears here after preparation.</div>'; viewer = null;
+  refreshRuns();
+  api('/runs/' + id).then(r => { $('#title').textContent = r.prompt; if (r.plan) S.kind = r.plan.kind || 'protein'; });
+  es = new EventSource(`/api/runs/${id}/events`);
+  es.onmessage = m => { if (cur === id) handle(JSON.parse(m.data)); };
+}
+
+function add(html) {
+  const tl = $('#timeline'), stick = tl.parentElement.scrollHeight - tl.parentElement.scrollTop - tl.parentElement.clientHeight < 80;
+  const div = document.createElement('div'); div.className = 'item'; div.innerHTML = html; tl.appendChild(div);
+  if (stick) tl.parentElement.scrollTop = tl.parentElement.scrollHeight;
+  return div;
+}
+
+function handle(ev) {
+  const d = ev.data;
+  switch (ev.type) {
+    case 'run.status': setStatus(d.status); break;
+    case 'message': add(`<div class="msg ${d.role === 'user' ? 'user' : ''}">${esc(d.text)}</div>`); break;
+    case 'refusal': add(`<div class="msg refusal"><b>The model provider declined.</b>\n${esc(d.text)}</div>`); break;
+    case 'error': add(`<div class="msg error">${esc(d.message)}</div>`); break;
+    case 'step.started': S.steps[d.step] = add(`<div class="step"><span>…</span><span>${esc(d.label)}</span></div>`); break;
+    case 'step.finished': {
+      const el = S.steps[d.step] || add('<div class="step"></div>');
+      el.innerHTML = `<div class="step"><span class="${d.ok ? 'ok' : 'bad'}">${d.ok ? '✓' : '✕'}</span>
+        <span>${esc(el.textContent.replace('…','').trim() || d.step)}${d.summary ? ' — ' + esc(d.summary) : ''}
+        ${d.seconds != null ? `<span class="small">(${d.seconds}s)</span>` : ''}</span></div>`;
+      if (d.ok && (d.step === 'prepare' || (d.step === 'build' && S.kind === 'interface'))) loadViewer(false);
+      break;
+    }
+    case 'approval.requested': approvalCard(d); break;
+    case 'approval.resolved': resolveCard(d); break;
+    case 'gate.result':
+      S.gates.push(d);
+      add(`<div class="gate"><span class="chip ${d.status}">${d.status}</span> rung ${d.rung} · ${esc(d.name)}</div>`);
+      renderGates(); break;
+    case 'job.progress': progress(d); refreshCharts(false); break;
+    case 'job.status': if (d.status !== 'running') { refreshCharts(true); } break;
+    case 'report.ready':
+      add(`<div class="msg"><b>Report ready</b>: ${d.pass} checks passed, ${d.warn} warnings, ${d.fail} failed.
+        ${d.evidence === 'pass' ? 'Every number is linked to an artefact.' : 'The evidence check failed; see the report.'}</div>`);
+      loadReport(); loadViewer(true); refreshCharts(true); loadFiles(); break;
+  }
+  if (['step.finished','report.ready','approval.resolved'].includes(ev.type)) { loadFiles(); loadLog(); }
+}
+
+function setStatus(s) {
+  S.status = s;
+  $('#status').textContent = s.replace('_', ' ');
+  $('#status').className = 'chip ' + (s === 'done' ? 'pass' : s === 'failed' ? 'fail' : s.startsWith('awaiting') ? 'you' : '');
+  $('#cancel').style.display = ACTIVE.includes(s) ? '' : 'none';
+  ['#rerun', '#replica'].forEach(b => $(b).style.display = ['done', 'failed', 'cancelled'].includes(s) ? '' : 'none');
+  $('#composer').style.display = s === 'awaiting_input' ? 'flex' : 'none';
+  const b = $('#banner');
+  b.style.display = s.startsWith('awaiting') ? 'block' : 'none';
+  b.textContent = s === 'awaiting_approval' ? 'Waiting for your approval below.' : 'Waiting for your reply below.';
+  if (s !== 'running') $('#progress').style.display = 'none';
+  refreshRuns();
+}
+async function rerun(newSeed) {
+  const r = await api('/runs/' + cur);
+  if (!r.plan) return alertBox('This run never got an approved plan, so there is nothing to re-run.');
+  const plan = {...r.plan, seed: newSeed ? 1 + Math.floor(Math.random() * 999999) : r.plan.seed};
+  const label = newSeed ? `Replica (seed ${plan.seed})` : 'Re-run';
+  try { const n = await api('/runs', {prompt: `${label} of ${r.id}: ${r.prompt}`, plan}); await refreshRuns(); select(n.id); }
+  catch (e) { alertBox(e.message); }
+}
+$('#rerun').onclick = () => rerun(false);
+$('#replica').onclick = async () => {
+  try { const r = await api(`/runs/${cur}/replicas`, {n: 3}); await refreshRuns();
+        add(`<div class="msg">Started ${r.started.length} replicas with new seeds. They run one at a time; the Report tab combines them as they finish.</div>`); }
+  catch (e) { alertBox(e.message); }
+};
+$('#cancel').onclick = () => api(`/runs/${cur}/cancel`, {}).catch(e => alertBox(e.message));
+$('#send').onclick = async () => {
+  const text = $('#reply').value.trim(); if (!text) return;
+  try { await api(`/runs/${cur}/messages`, {text}); $('#reply').value = ''; } catch (e) { alertBox(e.message); }
+};
+
+function progress(d) {
+  $('#progress').style.display = 'block';
+  $('#progress .bar>div').style.width = (100 * d.time_ps / d.total_ps).toFixed(1) + '%';
+  $('#progress span').textContent = `${d.stage} · ${d.time_ps.toFixed(0)} / ${d.total_ps} ps · ` +
+    `T ${d.latest.temperature_K.toFixed(1)} K` + (S.kind === 'interface' ? '' : ` · ρ ${d.latest.density_gml.toFixed(3)} g/mL`);
+}
+
+// ---------- approvals ----------
+function approvalCard(d) {
+  const body = d.kind === 'plan' ? planBody(d.payload) : prepBody(d.payload);
+  const el = add(`<div class="card" data-aid="${d.approval_id}"><h3>${esc(d.title)}</h3>${body}
+    <div class="actions">
+      <button class="primary" data-act="approve">Approve</button>
+      ${d.kind === 'plan' ? '<button data-act="edit" disabled>Submit edits</button>' : ''}
+      <input data-comment placeholder="Reason (required to reject)" style="flex:1;min-width:140px">
+      <button data-act="reject">Reject</button>
+    </div><div class="small muted" data-result></div></div>`);
+  const card = el.querySelector('.card'); S.cards[d.approval_id] = card;
+  card.querySelectorAll('[data-field]').forEach(i => i.oninput = () => card.querySelector('[data-act=edit]').disabled = false);
+  card.querySelectorAll('button[data-act]').forEach(btn => btn.onclick = async () => {
+    const act = btn.dataset.act, comment = card.querySelector('[data-comment]').value;
+    if (act === 'reject' && !comment.trim()) { card.querySelector('[data-result]').textContent = 'Please give a reason to reject.'; return; }
+    const body = {decision: act, comment};
+    if (act === 'edit') {
+      body.plan = {};
+      card.querySelectorAll('[data-field]').forEach(i => body.plan[i.dataset.field] =
+        i.type === 'number' ? Number(i.value) : i.value);
+    }
+    card.querySelectorAll('button').forEach(b => b.disabled = true);
+    try { await api(`/runs/${cur}/approvals/${d.approval_id}`, body); }
+    catch (e) { card.querySelector('[data-result]').textContent = e.message; card.querySelectorAll('button[data-act=approve],button[data-act=reject]').forEach(b => b.disabled = false); }
+  });
+}
+function resolveCard(d) {
+  const card = S.cards[d.approval_id]; if (!card) return;
+  card.classList.add('done');
+  card.querySelectorAll('button,input,select').forEach(b => b.disabled = true);
+  card.querySelector('[data-result]').textContent = `Resolved: ${d.decision}${d.comment ? ' — ' + d.comment : ''}`;
+}
+function planBody(p) {
+  const plan = p.plan;
+  S.kind = plan.kind || 'protein';
+  const rows = PLAN_FIELDS[S.kind].map(([k, label, kind]) => {
+    const v = plan[k];
+    const input = Array.isArray(kind)
+      ? `<select data-field="${k}">${kind.map(o => `<option ${o === String(v) ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+      : `<input data-field="${k}" type="${kind === 'text' ? 'text' : 'number'}" step="any" value="${esc(v)}">`;
+    return `<tr><td>${label}</td><td>${input}</td></tr>`;
+  }).join('');
+  const warns = (p.gates || []).filter(g => g.status !== 'pass');
+  return `<div>${esc(plan.objective)}</div>
+    <div class="small muted" style="margin-top:4px">Drafted by ${esc(p.author)}. ${esc(plan.rationale)}</div>
+    <table>${rows}<tr><td>Force field</td><td>${esc(FF_LABEL[plan.forcefield] || plan.forcefield)}</td></tr></table>
+    <div class="small">${warns.length ? warns.map(g => `<span class="chip ${g.status}">${g.status}</span> ${esc(g.name)}: ${esc(g.detail)}`).join('<br>') : 'All static checks passed.'}</div>`;
+}
+function prepBody(r) {
+  if (r.n_surfactant !== undefined) return `<table>
+    <tr><td>Surfactant</td><td>${esc(r.surfactant_name)}${r.n_surfactant ? ` × ${r.n_surfactant} (${r.n_surfactant / 2} per interface, ${r.area_per_molecule_A2} Å² each)` : ''}</td></tr>
+    <tr><td>Water / counter-ions</td><td>${r.n_waters} waters, ${r.n_counterions} Na+</td></tr>
+    <tr><td>Box</td><td>${r.box_nm.map(x => x.toFixed(2)).join(' × ')} nm (water slab ${r.water_slab_nm} nm, vacuum ${r.vacuum_nm} nm each side)</td></tr>
+    <tr><td>Atoms / net charge</td><td>${r.n_atoms} / ${r.net_charge > 0 ? '+' : ''}${r.net_charge.toFixed(3)} e</td></tr>
+    <tr><td>Force field</td><td class="small">${esc(r.forcefield)}</td></tr></table>`;
+  const list = a => a && a.length ? a.map(esc).join(', ') : 'none';
+  const het = Object.entries(r.heterogens_removed || {}).map(([k, n]) => `${k} × ${n}`);
+  const term = (r.terminal_residues_not_built || []).map(e => `chain ${e.chain}: ${e.residues.join(' ')}`);
+  const gaps = (r.gaps_filled || []).map(e => `chain ${e.chain}: ${e.residues.join(' ')}`);
+  return `<table>
+    ${r.models_in_file > 1 ? `<tr><td>Models in file</td><td><b>model ${r.model_used} of ${r.models_in_file}</b> used (NMR ensemble: the others are ignored)</td></tr>` : ''}
+    ${(r.alternate_locations || []).length ? `<tr><td>Alternate conformers</td><td>${r.alternate_locations.map(a => esc(`${a.residue}: kept ${a.kept} (occupancy ${a.occupancy}), dropped ${a.dropped.join(',')}`)).join('<br>')}</td></tr>` : ''}
+    <tr><td>Chains / residues / atoms</td><td>${list(r.chains)} / ${r.residues} / ${r.atoms}</td></tr>
+    <tr><td>Net charge at pH ${r.ph}</td><td>${r.net_charge > 0 ? '+' : ''}${r.net_charge} e (counter-ions are added when solvating)</td></tr>
+    <tr><td>Protonation changes</td><td>${(r.protonation_variants || []).length ? r.protonation_variants.map(v => esc(v.residue + ' → ' + v.variant)).join(', ') : 'standard states for every residue'}</td></tr>
+    ${r.protonation_method ? `<tr><td>How states were assigned</td><td class="small">${esc(r.protonation_method)}</td></tr>` : ''}
+    <tr><td>Disulfide bonds</td><td>${list(r.disulfides)}</td></tr>
+    <tr><td>Missing residues built</td><td>${list(gaps)}</td></tr>
+    <tr><td>Missing heavy atoms added</td><td>${r.heavy_atoms_added}</td></tr>
+    <tr><td>Non-standard residues replaced</td><td>${list((r.nonstandard_replaced || []).map(n => n.residue + ' → ' + n.replaced_by))}</td></tr>
+    </table>
+    <div class="del"><b>Removed or not built</b><br>Heterogens (ligands, ions): ${list(het)}<br>
+    Crystal waters: ${r.crystal_waters_removed}<br>Terminal residues missing from the file (left out): ${list(term)}</div>`;
+}
+
+// ---------- gates, report, files, log ----------
+function renderGates() {
+  const by = {}; S.gates.forEach(g => (by[g.rung] = by[g.rung] || []).push(g));
+  $('#gates').innerHTML = Object.keys(RUNG).map(r => `<h4 style="margin:10px 0 4px">${r}. ${RUNG[r]}</h4>` +
+    (by[r] ? `<table class="list">${by[r].map(g => `<tr><td><span class="chip ${g.status}">${g.status}</span></td>
+      <td><b>${esc(g.name)}</b><br><span class="muted">${esc(g.detail)}</span></td></tr>`).join('')}</table>`
+      : '<div class="small muted">not run yet</div>')).join('') +
+    '<p class="small muted">(E) marks thresholds that are first guesses, not yet calibrated against replicas.</p>';
+}
+function inline(s) {
+  return s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+          .replace(/\[([^\]]+)\]\(#claim:([a-z0-9_]+)\)/g, '<a href="#" class="claim" data-claim="$2">$1</a>');
+}
+function markdown(src) {
+  let html = '', list = false, table = false;
+  const close = () => { if (list) { html += '</ul>'; list = false; } };
+  for (const l of esc(src).split('\n')) {
+    if (l.startsWith('|')) {
+      if (/^\|[-| ]+\|$/.test(l)) continue;
+      const cells = l.slice(1, -1).split('|').map(c => inline(c.trim()));
+      if (!table) { close(); html += '<table class="list"><tr>' + cells.map(c => `<th>${c}</th>`).join('') + '</tr>'; table = true; }
+      else html += '<tr>' + cells.map(c => `<td>${c}</td>`).join('') + '</tr>';
+      continue;
+    }
+    if (table) { html += '</table>'; table = false; }
+    if (l.startsWith('## ')) { close(); html += `<h3>${inline(l.slice(3))}</h3>`; }
+    else if (l.startsWith('- ')) { if (!list) { html += '<ul>'; list = true; } html += `<li>${inline(l.slice(2))}</li>`; }
+    else if (!l.trim()) close();
+    else { close(); html += `<p>${inline(l)}</p>`; }
+  }
+  if (table) html += '</table>';
+  close(); return html;
+}
+async function loadReport() {
+  const rep = await api(`/runs/${cur}/report`);
+  const c = {pass: 0, warn: 0, fail: 0}; rep.gates.forEach(g => c[g.status]++);
+  $('#report').innerHTML = (rep.unverified.length ? `<div class="del"><b>Evidence check failed.</b> ${rep.unverified.map(esc).join('; ')}</div>` : '') +
+    `<div class="small muted">Written by ${esc(rep.author)} · checks: <span class="chip pass">${c.pass} pass</span>
+     <span class="chip warn">${c.warn} warn</span> <span class="chip fail">${c.fail} fail</span> · click a number to see its evidence</div>` +
+    markdown(rep.markdown) + '<div id="replicas-live"></div><div id="drawer"></div>';
+  api(`/runs/${cur}/replicas`).then(g => {
+    if (g.n < 2 || g.n <= ((rep.replicas || {}).n || 0)) return;
+    const rows = Object.values(g.metrics).map(m => `<tr><td>${esc(m.label)} (${esc(m.unit)})</td><td>${m.values.map(v => v.toPrecision(3)).join(', ')}</td>`
+      + `<td>${m.mean.toPrecision(3)} ± ${m.sem.toPrecision(2)}</td><td>± ${m.ci95.toPrecision(2)}</td>`
+      + `<td>${m.spread_over_within > 2 ? `<span class="chip warn">${m.spread_over_within}x</span>` : ''}</td></tr>`).join('');
+    $('#replicas-live').innerHTML = `<h3>Replica group now: n = ${g.n}</h3><p class="small muted">Updated live as replicas finish. `
+      + `Flag = spread between runs is more than twice the single-run error bar.</p><table class="list"><tr><th>Quantity</th>`
+      + `<th>Replica values</th><th>Mean ± SEM</th><th>95% CI</th><th>Flag</th></tr>${rows}</table>`;
+  }).catch(() => {});
+  $('#report').onclick = e => {
+    const a = e.target.closest('a.claim'); if (!a) return; e.preventDefault();
+    const m = rep.metrics[a.dataset.claim];
+    (a.closest('p, li') || a).after($('#drawer'));  // show the evidence right under the clicked number
+    $('#drawer').style.display = 'block';
+    $('#drawer').innerHTML = `<b>${esc(m.label)}</b>: ${esc(a.textContent)}<br>
+      <span class="small">Method: ${esc(m.method)}${m.n_eff != null ? ` · ${m.n_eff} effective samples, ${m.discarded} frames discarded` : ''}<br>
+      Source: ${m.artifact ? `<a href="/api/artifacts/${m.artifact}">${esc(m.source)}</a> <code>sha256 ${m.artifact.slice(0, 16)}…</code>`
+                           : `${esc(m.source)} (a published reference value, not computed in this run)`}</span>`;
+  };
+}
+async function loadFiles() {
+  if (!cur) return;
+  const a = await api(`/runs/${cur}/artifacts`);
+  $('#files').innerHTML = `<table class="list"><tr><th>File</th><th>Kind</th><th>Size</th><th>SHA-256</th></tr>` +
+    a.map(f => `<tr><td><a href="/api/runs/${cur}/files/${encodeURIComponent(f.name)}">${esc(f.name)}</a></td><td>${esc(f.kind)}</td>
+      <td>${(f.size / 1024).toFixed(0)} KB</td><td><code>${f.sha256.slice(0, 12)}…</code></td></tr>`).join('') + '</table>';
+}
+async function loadLog() {
+  if (!cur) return;
+  const l = await api(`/runs/${cur}/log`);
+  $('#log').innerHTML = `<p class="small">${l.chain.ok ? `<span class="chip pass">chain verified</span> ${l.chain.entries} entries in the workspace log`
+      : `<span class="chip fail">chain broken at entry ${l.chain.broken_at}</span>`}</p><table class="list">` +
+    l.entries.map(e => `<tr><td>${e.seq}</td><td>${new Date(e.ts * 1000).toLocaleTimeString()}</td><td>${esc(e.actor)}</td>
+      <td><b>${esc(e.action)}</b><br><code class="muted">${esc(JSON.stringify(e.data)).slice(0, 220)}</code></td></tr>`).join('') + '</table>';
+}
+
+// ---------- charts ----------
+function plot(id, title, x, y, label, xlabel = 'time (ps)') {
+  const el = document.getElementById(id);
+  if (!x || !x.length) return;
+  if (charts[id]) { charts[id].setData([x, y]); return; }
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--muted'), acc = css.getPropertyValue('--accent');
+  charts[id] = new uPlot({title, width: el.clientWidth || 420, height: 160, scales: {x: {time: false}}, legend: {show: false},
+    cursor: {sync: {key: xlabel}},
+    axes: [{stroke: ink, label: xlabel, grid: {stroke: '#8882'}}, {stroke: ink, size: 60, grid: {stroke: '#8882'}}],
+    series: [{}, {label, stroke: acc, width: 1.5}]}, [x, y], el);
+}
+async function refreshCharts(force) {
+  if (!cur || typeof uPlot === 'undefined') return;
+  if (!force && Date.now() - S.chartAt < 2500) return;
+  S.chartAt = Date.now();
+  const t = await api(`/runs/${cur}/timeseries`);
+  plot('p-temp', 'Temperature (K)', t.time_ps, t.temperature_K, 'K');
+  plot('p-pot', 'Potential energy (kJ/mol)', t.time_ps, t.potential_kJmol, 'kJ/mol');
+  if (S.kind === 'interface') {
+    const pr = await api(`/runs/${cur}/profile`);
+    plot('p-dens', 'Water density across the slab (g/mL)', pr.z_nm, pr.water_density_gml, 'g/mL', 'z (nm)');
+    if (pr.head_number_density_nm3) plot('p-rmsd', 'Surfactant head groups (per nm³)', pr.z_nm, pr.head_number_density_nm3, 'nm⁻³', 'z (nm)');
+    return;
+  }
+  plot('p-dens', 'Density (g/mL)', t.time_ps, t.density_gml, 'g/mL');
+  const a = await api(`/runs/${cur}/analysis`);
+  plot('p-rmsd', 'Cα RMSD from start (Å), production', a.time_ps, a.rmsd_ca_A, 'Å');
+  plot('p-rg', 'Radius of gyration (Å), production', a.time_ps, a.rg_A, 'Å');
+  plot('p-q', 'Fraction of native contacts Q, production', a.time_ps, a.q_native, 'Q');
+  plot('p-helix', 'Helix content (%, DSSP), production', a.time_ps, a.helix_pct, '%');
+  const f = await api(`/runs/${cur}/rmsf`);
+  plot('p-rmsf', 'Cα RMSF per residue (Å)', f.resid, f.rmsf_ca_A, 'Å', 'residue');
+}
+
+// ---------- 3D viewer (Mol*) ----------
+function loadViewer(traj) { const id = cur; viewerQ = viewerQ.then(() => showStructure(id, traj)).catch(e => console.warn(e)); }
+async function showStructure(id, traj) {
+  if (id !== cur || S.viewer === 'traj' || S.viewer === (traj ? 'traj' : 'struct')) return;
+  if (!window.molstar) { $('#viewer').innerHTML = '<div class="empty">3D viewer unavailable: Mol* could not be loaded (needs internet).</div>'; return; }
+  if (!viewer) {
+    $('#viewer').innerHTML = '';
+    viewer = await molstar.Viewer.create('viewer', {layoutIsExpanded: false, layoutShowControls: false,
+      layoutShowRemoteState: false, layoutShowSequence: false, layoutShowLog: false, layoutShowLeftPanel: false,
+      viewportShowExpand: true, viewportShowSelectionMode: false, viewportShowAnimation: true});
+  }
+  await viewer.plugin.clear();
+  const base = `/api/runs/${id}/files/`, model = S.kind === 'interface' ? 'solvated.pdb' : 'prepared.pdb';
+  if (traj) {
+    try {
+      await viewer.loadTrajectory({model: {kind: 'model-url', url: base + model, format: 'pdb'},
+        coordinates: {kind: 'coordinates-url', url: base + 'traj.dcd', format: 'dcd', isBinary: true}, preset: 'default'});
+      S.viewer = 'traj'; await showAllAtoms(); return;
+    } catch (e) { console.warn('trajectory load failed; showing the structure only', e); }
+  }
+  await viewer.loadStructureFromUrl(base + model, 'pdb');
+  S.viewer = 'struct'; await showAllAtoms();
+}
+async function showAllAtoms() {  // Mol*'s default preset hides water, which is most of an interface system
+  if (S.kind !== 'interface') return;
+  const st = viewer.plugin.managers.structure.hierarchy.current.structures[0];
+  if (st) await viewer.plugin.builders.structure.representation.addRepresentation(st.cell,
+    {type: 'ball-and-stick', color: 'element-symbol', typeParams: {sizeFactor: 0.25}});
+  viewer.plugin.managers.camera.reset();
+}
+
+// ---------- tabs and boot ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
+  if (b.dataset.tab === 'log') loadLog();
+});
+api('/health').then(h => $('#health').innerHTML = `${esc(h.planner)}<br>OpenMM ${esc(h.openmm)} · ${esc(h.platforms.filter(p => p !== 'Reference').join(', '))}`)
+  .catch(() => $('#health').textContent = 'Not connected: open the link printed by the server.');
+function home() {  // the newest run, also on first load
+  shown = PAGE; $('aside').scrollTop = 0;
+  refreshRuns().then(() => { const first = $('#runs li[data-id]'); if (first) select(first.dataset.id); });
+}
+$('#home').onclick = home;
+home();
+setInterval(refreshRuns, 4000);
+</script>
+</body>
+</html>
