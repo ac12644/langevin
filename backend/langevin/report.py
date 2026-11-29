@@ -16,10 +16,62 @@ def sig3(v):
 
 
 def fmt(m):
-    s = sig3(m["value"])
-    if m.get("sem"):
-        s += f" ± {m['sem']:.2g}"
-    return f"{s} {m['unit']}"
+    sem = m.get("sem")
+    if not sem:
+        return f"{sig3(m['value'])} {m['unit']}"
+    d = max(0, 1 - math.floor(math.log10(abs(sem))))  # uncertainty to 2 significant figures, value to the same place
+    return f"{m['value']:.{d}f} ± {sem:.{d}f} {m['unit']}"
+
+
+def methods(plan: dict, version: str) -> str:
+    """A Methods paragraph written by code from the approved plan and the fixed protocol in sim.py."""
+    p = StudyPlan(**plan)
+    common = (f"Electrostatics used particle-mesh Ewald [PME] with a {p.cutoff_nm:g} nm real-space cutoff and an error "
+              f"tolerance of 5e-4. {'Bonds to hydrogen were' if p.constraints == 'HBonds' else 'Constraints (' + p.constraints + ') were'} "
+              f"constrained and water was kept rigid. The system was energy-minimised, then propagated with the "
+              f"LangevinMiddle integrator [LM] at {p.temperature_K:g} K (friction 1 ps^-1, time step {p.timestep_fs:g} fs, "
+              f"random seed {p.seed}).")
+    if p.kind == "interface":
+        what = ("a pure-water slab" if p.surfactant == "none" else
+                f"a water slab with {p.n_per_interface} {p.surfactant} molecules on each of its two surfaces "
+                f"({p.area_per_molecule_A2:g} Å^2 per molecule, neutralised with counter-ions)")
+        side = (p.n_per_interface * p.area_per_molecule_A2) ** 0.5 / 10
+        text = (f"Simulations were run with OpenMM {version} [OpenMM] using the CHARMM36 force field [C36] and CHARMM TIP3P "
+                f"water [TIP3P]. The system was {what}, {p.water_nm:g} nm thick, in a {side:.2f} x {side:.2f} x "
+                f"{p.water_nm + 2 * p.vacuum_nm:g} nm periodic box with {p.vacuum_nm:g} nm of vacuum on each side. {common} "
+                f"Lennard-Jones interactions were switched off between {p.cutoff_nm - 0.2:g} and {p.cutoff_nm:g} nm. "
+                f"The box was fixed (NVT) throughout: {p.nvt_ps:g} ps warm-up, {p.npt_ps:g} ps equilibration and "
+                f"{p.production_ps:g} ps production, sampled every {p.report_interval_ps:g} ps. Surface tension was "
+                f"computed with the test-area method [TA] (relative area change ±{_eps():g} at constant volume), averaging "
+                "the forward and backward estimates; surface pressure is the surface tension of a matched pure-water "
+                "slab minus that of the monolayer.")
+        refs = ["C36", "TIP3P", "TA"]
+    else:
+        text = (f"Simulations were run with OpenMM {version} [OpenMM] using the Amber ff14SB force field [14SB] and TIP3P "
+                f"water [TIP3P]. The protein (PDB {p.pdb_id}) was protonated at pH {p.ph:g}, solvated with {p.padding_nm:g} nm "
+                f"padding and neutralised, with ions added to {p.ionic_strength_M:g} M. {common} Equilibration was {p.nvt_ps:g} ps "
+                f"at constant volume with heavy-atom position restraints (1000 kJ mol^-1 nm^-2), then {p.npt_ps:g} ps at "
+                f"{p.pressure_bar:g} bar with a Monte Carlo barostat and no restraints. Production was {p.production_ps:g} ps "
+                f"at constant pressure, with frames saved every {p.report_interval_ps:g} ps.")
+        refs = ["14SB", "TIP3P"]
+    return (text + "\n\nReferences (check against the journal style before submission):\n"
+            + "\n".join(f"[{k}] {REFS[k]}" for k in ["OpenMM", *refs, "PME", "LM"]))
+
+
+def _eps():
+    from .sim import EPS
+    return EPS
+
+
+REFS = {
+    "OpenMM": "Eastman et al., OpenMM 8, J. Phys. Chem. B 128, 109 (2024).",
+    "14SB": "Maier et al., ff14SB, J. Chem. Theory Comput. 11, 3696 (2015).",
+    "C36": "Klauda et al., CHARMM36 lipid force field, J. Phys. Chem. B 114, 7830 (2010); surfactant parameters as distributed in OpenMM's charmm36.xml.",
+    "TIP3P": "Jorgensen et al., J. Chem. Phys. 79, 926 (1983).",
+    "PME": "Essmann et al., J. Chem. Phys. 103, 8577 (1995).",
+    "LM": "Zhang et al., J. Phys. Chem. A 123, 6056 (2019).",
+    "TA": "Gloor et al., J. Chem. Phys. 123, 134703 (2005).",
+}
 
 
 def build_report(text: str, metrics: dict, plan: StudyPlan):

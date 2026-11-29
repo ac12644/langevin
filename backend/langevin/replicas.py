@@ -33,6 +33,11 @@ def aggregate(plan: dict, include: str | None = None):
     runs = members(plan)
     if include and include not in {r["id"] for r in runs}:
         runs.append({"id": include, "seed": plan["seed"], "status": "this run"})
+    return combine(runs, plan_key(plan))
+
+
+def combine(runs, key=None):
+    """Statistics across the given runs ({id, seed, status}); a repeated seed counts once."""
     per_run, seeds, repeats = {}, set(), 0
     for r in runs:
         path = WORKSPACE / "runs" / r["id"] / "metrics.json"
@@ -43,7 +48,7 @@ def aggregate(plan: dict, include: str | None = None):
             continue
         seeds.add(r["seed"])
         per_run[r["id"]] = json.loads(path.read_text())
-    base = {"key": plan_key(plan), "runs": runs, "n": len(per_run), "repeated_seeds_excluded": repeats}
+    base = {"key": key, "runs": runs, "n": len(per_run), "repeated_seeds_excluded": repeats}
     out = {}
     if len(per_run) < 2:
         return {**base, "metrics": out}

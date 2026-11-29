@@ -37,8 +37,11 @@ Other surfactants are not supported yet; say so in `rationale`. Use npt_ps as th
 barostat: the box has vacuum), at least 100 ps, nvt_ps at least 20, and production of at least 1000 ps with \
 report_interval_ps 0.5, because surface tension fluctuates strongly. A pure-water control and the surfactant run \
 must share box and settings (n_per_interface, area_per_molecule_A2, water_nm, vacuum_nm, temperature, cutoff). \
-The pdb_id stays empty.
-- Use defaults for anything the request does not specify, and name the defaults you applied in `rationale`.
+\
+The control is not started for the user: the surface pressure uses a finished matching pure-water run if one exists, \
+so never say a control is proposed or run alongside; if one is needed, say the user should run it. Interface runs add \
+only counter-ions (no salt), so do not mention ionic strength. The pdb_id stays empty.
+- Use defaults for anything the request does not specify, and name the defaults you applied in `rationale`. In `rationale`, describe what will happen in plain words (warm-up, equilibration, production), never plan field names such as npt_ps.
 - Hard ranges (anything outside is refused): {_RANGES}. Total simulated time (nvt + npt + production) must be \
 at most {budget_ps():g} ps on {where()} for protein runs and {budget_interface():g} ps for interface runs, and \
 production_ps / report_interval_ps at most {MAX_FRAMES} frames.
@@ -60,7 +63,7 @@ platform code appends the list of checks that did not pass. Use a token only for
 
 def _client():
     import anthropic
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(max_retries=5)  # rides out a brief network drop (backoff up to ~30 s)
 
 
 def _refused(r):

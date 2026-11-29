@@ -13,6 +13,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, prompt TEXT, status TEXT, created REAL, plan TEXT, report TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, ts REAL, type TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id, id);
+CREATE TABLE IF NOT EXISTS studies(id TEXT PRIMARY KEY, name TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, run_id TEXT, kind TEXT, title TEXT, payload TEXT,
   status TEXT, decision TEXT, comment TEXT, created REAL, resolved REAL);
 CREATE TABLE IF NOT EXISTS artifacts(sha256 TEXT, run_id TEXT, kind TEXT, name TEXT, path TEXT, size INTEGER,
@@ -43,6 +44,10 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(runs)")}
+        for col in ("study_id", "note"):  # columns added after the first release
+            if col not in have:
+                self.db.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
         self.lock = threading.Lock()
 
     def q(self, sql, *args):

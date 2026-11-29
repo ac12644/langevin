@@ -5,6 +5,7 @@
 
 # Run data and database (large, machine-specific)
 workspace/
+workspace-archive-*/
 
 # Private working material (stays on disk, guides development)
 reports/

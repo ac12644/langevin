@@ -12,6 +12,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+import anthropic
 import pandas as pd
 from pydantic import ValidationError
 
@@ -41,10 +42,13 @@ def run_dir(rid):
 
 # ---- API-facing -------------------------------------------------------------
 
-def start(prompt: str, plan: dict | None = None, replica_of: str | None = None) -> str:
+def start(prompt: str, plan: dict | None = None, replica_of: str | None = None, study_id: str | None = None) -> str:
     rid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     run_dir(rid).mkdir(parents=True)
-    STORE.x("INSERT INTO runs(id, prompt, status, created) VALUES(?,?,?,?)", rid, prompt, "planning", time.time())
+    if study_id is None and replica_of:  # replicas stay in their source run's study
+        study_id = (STORE.q("SELECT study_id FROM runs WHERE id=?", replica_of) or [{}])[0].get("study_id")
+    STORE.x("INSERT INTO runs(id, prompt, status, created, study_id) VALUES(?,?,?,?,?)",
+            rid, prompt, "planning", time.time(), study_id)
     STORE.emit(rid, "message", role="user", text=prompt)
     STORE.log(rid, "user", "run.created", prompt=prompt)
     INBOX[rid] = queue.Queue()
@@ -77,6 +81,17 @@ def cancel(rid):
     (run_dir(rid) / "cancel").touch()
     if rid in INBOX:
         INBOX[rid].put({"type": "cancel"})
+
+
+def rereport(rid):
+    """Write the report again for a run that passed every check but failed while writing its report (e.g. no network)."""
+    rows = STORE.q("SELECT status FROM runs WHERE id=?", rid)
+    reached = STORE.q("SELECT 1 FROM events WHERE run_id=? AND type='step.started' AND json_extract(data, '$.step')='report'", rid)
+    if not rows or rows[0]["status"] != "failed" or not reached or (run_dir(rid) / "report.json").exists():
+        raise ValueError("only a failed run that passed its checks and reached the report step can have its report written again")
+    STORE.log(rid, "user", "report.retry")
+    _set_status(rid, "verifying")
+    threading.Thread(target=_main, args=(rid, _redo_report), daemon=True).start()
 
 
 def recover():
@@ -160,9 +175,9 @@ def _art(rid, name, kind):
 
 # ---- the run ----------------------------------------------------------------
 
-def _main(rid):
+def _main(rid, body=None):
     try:
-        _pipeline(rid)
+        (body or _pipeline)(rid)
     except Cancelled:
         STORE.log(rid, "user", "run.cancelled")
         _set_status(rid, "cancelled")
@@ -393,7 +408,7 @@ def _run_and_report(rid, plan, all_gates):
     if not status["ok"]:
         _gates(rid, [gate(2, "simulation stability", "fail", status["error"])], all_gates)
         raise Stop("failed", "The simulation stopped early, so no results are reported.")
-    for name, kind in [("progress.csv", "series.thermo"), ("traj.dcd", "trajectory.protein"),
+    for name, kind in [("progress.csv", "series.thermo"), ("traj.dcd", "trajectory"),
                        ("state.xml", "state.restart"), ("status.json", "record.job"),
                        ("system_run.xml", "system.as_run"), ("integrator.xml", "integrator.as_run")]:
         _art(rid, name, kind)
@@ -409,7 +424,7 @@ def _run_and_report(rid, plan, all_gates):
     with _step(rid, "analyse", "Analysing the trajectory") as s:
         if plan.kind == "interface":
             metrics = interface.analyse(rd, df, plan, interface.control(plan))
-            files = [("profile.csv", "series.profile"), ("traj.dcd", "trajectory.protein")]
+            files = [("profile.csv", "series.profile"), ("traj.dcd", "trajectory")]
         else:
             metrics = analysis.analyse(rd, df, status, plan)
             files = [("analysis.csv", "series.analysis"), ("rmsf.csv", "series.rmsf"), ("prepared.pdb", "structure.prepared")]
@@ -426,7 +441,21 @@ def _run_and_report(rid, plan, all_gates):
                        + "; ".join(f"{g['name']} ({g['detail']})" for g in failed) + ".")
     agg = replicas.aggregate(plan.model_dump(), include=rid)
     _gates(rid, gates.statistics(metrics, max(agg["n"], 1)), all_gates)
+    _report(rid, plan, metrics, all_gates)
 
+
+def _redo_report(rid):
+    """The report step only, from what the finished run already recorded: its plan, metrics and gate results."""
+    plan = StudyPlan(**json.loads(STORE.q("SELECT plan FROM runs WHERE id=?", rid)[0]["plan"]))
+    metrics = json.loads((run_dir(rid) / "metrics.json").read_text())
+    all_gates = [json.loads(e["data"]) for e in STORE.q(
+        "SELECT data FROM events WHERE run_id=? AND type='gate.result' ORDER BY id", rid)]
+    _report(rid, plan, metrics, all_gates)
+
+
+def _report(rid, plan, metrics, all_gates):
+    rd = run_dir(rid)
+    agg = replicas.aggregate(plan.model_dump(), include=rid)
     with _step(rid, "report", "Writing the report") as s:
         author = f"model:{llm.MODEL}" if llm.enabled() else "template"
         try:
@@ -442,6 +471,8 @@ def _run_and_report(rid, plan, all_gates):
         except llm.Refusal as r:
             STORE.emit(rid, "refusal", text=str(r))
             text, author = report.template(plan, metrics, all_gates), "template (model declined)"
+        except anthropic.APIConnectionError:  # still unreachable after the client's retries: results stay visible
+            text, author = report.template(plan, metrics, all_gates), "template (model unreachable)"
         rep, g = report.build_report(text, metrics, plan)
         rep.update(author=author, plan=plan.model_dump(), metrics=metrics)
         s["summary"] = f"written by {author}"

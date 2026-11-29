@@ -271,7 +271,9 @@ def _run(rd: Path, p: dict, status: dict):
             integ.step(every)
             step += every
             write = dcd is not None and frame % dcd_stride == 0
-            st = ctx.getState(getEnergy=True, getPositions=write)
+            # interface frames are wrapped into the box, whole molecules at a time, so the slab stays a slab in the
+            # viewer and in z-profiles; protein frames stay unwrapped so RMSD sees a continuous path
+            st = ctx.getState(getEnergy=True, getPositions=write, enforcePeriodicBox=bool(iface and write))
             pe, ke = st.getPotentialEnergy().value_in_unit(KJ), st.getKineticEnergy().value_in_unit(KJ)
             if not (math.isfinite(pe) and math.isfinite(ke)):
                 raise RuntimeError(f"non-finite energy during {stage} at step {step}")

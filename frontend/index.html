@@ -23,12 +23,17 @@ a{color:var(--accent)}
 .app{display:grid;grid-template-columns:250px minmax(380px,1fr) minmax(440px,1.05fr);height:100vh}
 aside{border-right:1px solid var(--line);background:var(--panel);padding:14px;overflow:auto}
 main{overflow:auto;display:flex;flex-direction:column}
-.right{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-width:0}
+.right{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 h1{font-size:17px;margin:0 0 2px} .muted{color:var(--muted)} .small{font-size:12px}
-#runs{list-style:none;padding:0;margin:12px 0 0}
-#runs li{padding:7px 8px;border-radius:6px;cursor:pointer;margin-bottom:2px}
-#runs li:hover{background:var(--chip)} #runs li.on{background:var(--you)}
-#runs .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#runs,#studies{list-style:none;padding:0;margin:4px 0 0}
+#runs li,#studies li{padding:7px 8px;border-radius:6px;cursor:pointer;margin-bottom:2px}
+#runs li:hover,#studies li:hover{background:var(--chip)} #runs li.on,#studies li.on{background:var(--you)}
+#runs .p,#studies .p{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sect{display:flex;justify-content:space-between;align-items:center;margin:14px 0 0}
+.study-mode #viewer,.study-mode .tabs,.study-mode .right>.panel{display:none!important}
+#study-right{display:none;padding:12px 14px;overflow:auto;flex:1;min-height:0} .study-mode #study-right{display:block}
+.srun{cursor:pointer;padding:3px 0;font-size:13px} .srun:hover{color:var(--accent)}
+#title[contenteditable=true]{outline:none;border-bottom:1px dashed var(--line)}
 .chip{display:inline-block;padding:0 7px;border-radius:9px;font-size:11.5px;background:var(--chip);white-space:nowrap}
 .chip.pass{color:var(--pass)} .chip.warn{color:var(--warn)} .chip.fail{color:var(--fail)}
 .chip.you{background:var(--accent);color:var(--accent-ink)}
@@ -44,7 +49,8 @@ h1{font-size:17px;margin:0 0 2px} .muted{color:var(--muted)} .small{font-size:12
 .msg.refusal{border-color:var(--warn)} .msg.error{border-color:var(--fail);color:var(--fail)}
 .step{font-size:13px;color:var(--muted);display:flex;gap:6px}
 .step .ok{color:var(--pass)} .step .bad{color:var(--fail)}
-.gate{font-size:12.5px;color:var(--muted);margin:0 0 3px 0}
+.gate{font-size:12.5px;color:var(--muted);margin:0 0 3px 0} .gate summary{cursor:pointer}
+.card.done h3{cursor:pointer} .card.done h3::after{content:' ▸';color:var(--muted)} .card.done.open h3::after{content:' ▾'}
 .card{border:2px solid var(--accent);border-radius:9px;background:var(--panel);padding:12px}
 .card.done{border-color:var(--line)}
 .card h3{margin:0 0 6px;font-size:15px}
@@ -56,11 +62,12 @@ h1{font-size:17px;margin:0 0 2px} .muted{color:var(--muted)} .small{font-size:12
 .del{background:var(--hl);padding:6px 8px;border-radius:6px;margin:6px 0}
 #composer{display:none;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel);gap:8px}
 #viewer{position:relative;height:330px;flex:none;border-bottom:1px solid var(--line);background:var(--bg)}
+#viewer .msp-btn,#viewer .msp-traj-controls,#viewer .msp-traj-controls *{background:var(--chip)!important;color:var(--ink)!important;fill:currentColor}
 #viewer .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 .tabs{display:flex;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line)}
 .tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none}
 .tabs button.on{border-bottom-color:var(--accent);font-weight:600}
-.panel{display:none;padding:12px 14px;overflow:auto;flex:1} .panel.on{display:block}
+.panel{display:none;padding:12px 14px;overflow:auto;flex:1;min-height:0} .panel.on{display:block}
 .plot{margin-bottom:6px}
 table.list{border-collapse:collapse;width:100%;font-size:12.5px}
 table.list td,table.list th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -79,13 +86,25 @@ code{font-size:12px}
     <p class="small muted" style="margin:12px 0 4px">Describe a simulation</p>
     <textarea id="prompt" rows="4" placeholder="Simulate Trp-cage (1L2Y) in water at 300 K for 50 ps and tell me how stable the fold is"></textarea>
     <button id="start" class="primary" style="margin-top:6px;width:100%">Start run</button>
+    <div id="in-study" class="small muted" style="display:none;margin-top:4px"></div>
+    <div id="studies-h" class="sect small muted" style="display:none">Studies</div>
+    <ul id="studies"></ul>
+    <input id="filter" placeholder="Filter runs (name, status, note)" style="margin-top:12px;padding:3px 8px">
+    <div class="sect small muted" style="margin-top:6px">Runs <label style="cursor:pointer"><input type="checkbox" id="show-cancelled" style="width:auto;vertical-align:-2px"> show cancelled</label></div>
     <ul id="runs"></ul>
   </aside>
 
   <main>
     <div class="head">
       <div class="row"><b id="title" style="flex:1">No run selected</b><span id="status" class="chip"></span>
-        <button id="rerun" style="display:none" title="Same plan and seed">Re-run</button><button id="replica" style="display:none" title="Same plan, 3 new random seeds: independent replicas, run one after another">Replicas ×3</button><button id="cancel" style="display:none">Cancel</button></div>
+        <button id="rerun" style="display:none" title="Same plan and seed">Re-run</button><button id="replica" style="display:none" title="Same plan, 3 new random seeds: independent replicas, run one after another">Replicas ×3</button><button id="cancel" style="display:none">Cancel</button>
+        <button id="s-repeat" style="display:none" title="Queue 2 more runs with new seeds for every point that has a finished run">Add 2 runs per point</button>
+        <button id="s-csv" style="display:none">Download CSV</button></div>
+      <div id="runbar" class="small" style="display:none;margin-top:6px;gap:8px;align-items:center">
+        <input id="note" placeholder="Add a note to this run (Enter to save)" maxlength="500" style="flex:1;padding:2px 8px">
+        <select id="study-pick" style="display:none;width:auto;max-width:170px;padding:2px 6px" title="Group this run with others in a study"></select>
+        <input id="study-new" placeholder="New study name, Enter" style="display:none;width:170px;padding:2px 8px">
+        <a id="export" href="#" title="Zip: files, plan, report, methods text and audit log">Download all</a></div>
       <div id="progress" class="small muted" style="display:none"><div class="bar"><div></div></div><span></span></div>
       <div id="banner" role="status"></div>
     </div>
@@ -96,16 +115,17 @@ code{font-size:12px}
   <section class="right">
     <div id="viewer"><div class="empty">The structure appears here after preparation.</div></div>
     <div class="tabs" role="tablist">
-      <button data-tab="charts" class="on">Charts</button><button data-tab="gates">Gates</button>
+      <button data-tab="charts" class="on">Charts</button><button data-tab="gates">Checks</button>
       <button data-tab="report">Report</button><button data-tab="files">Files</button><button data-tab="log">Log</button>
     </div>
-    <div id="charts" class="panel on"><p class="muted small">Live thermodynamics appear while the simulation runs.</p>
-      <div id="p-temp" class="plot"></div><div id="p-pot" class="plot"></div><div id="p-dens" class="plot"></div>
+    <div id="charts" class="panel on"><p id="charts-hint" class="muted small">Charts appear here once the simulation starts.</p>
+      <div id="p-conv" class="plot"></div><div id="p-temp" class="plot"></div><div id="p-pot" class="plot"></div><div id="p-dens" class="plot"></div>
       <div id="p-rmsd" class="plot"></div><div id="p-rg" class="plot"></div><div id="p-rmsf" class="plot"></div><div id="p-q" class="plot"></div><div id="p-helix" class="plot"></div></div>
     <div id="gates" class="panel"></div>
     <div id="report" class="panel report"><p class="muted">No report yet.</p></div>
     <div id="files" class="panel"></div>
     <div id="log" class="panel"></div>
+    <div id="study-right"></div>
   </section>
 </div>
 
@@ -132,11 +152,18 @@ const PLAN_FIELDS = {
   interface: [['surfactant','Surfactant',['SDS','DPC','LDAO','none']],['n_per_interface','Molecules per interface'],
   ['area_per_molecule_A2','Area per molecule (Å²)'],['water_nm','Water slab (nm)'],['vacuum_nm','Vacuum each side (nm)'],
   ['temperature_K','Temperature (K)'],['timestep_fs','Time step (fs)'],['cutoff_nm','Cutoff (nm)'],
-  ['nvt_ps','NVT, start (ps)'],['npt_ps','NVT equilibration (ps)'],['production_ps','Production (ps)'],
+  ['nvt_ps','Warm-up, fixed box (ps)'],['npt_ps','Equilibration, fixed box (ps)'],['production_ps','Production (ps)'],
   ['report_interval_ps','Sample interval (ps)'],['seed','Random seed']]};
 const FF_LABEL = {'amber14sb-tip3p': 'Amber14SB protein, TIP3P water', 'charmm36-tip3p': 'CHARMM36 (validated surfactant parameters), CHARMM TIP3P water'};
 
 let cur = null, es = null, S = null, charts = {}, viewer = null, viewerQ = Promise.resolve();
+let curStudy = null, studies = [], studyData = null, studyKey = '', sx = null, sy = null, showDead = false;
+const LABEL = Object.fromEntries([...PLAN_FIELDS.protein, ...PLAN_FIELDS.interface].map(([k, l]) => [k, l]));
+const fmtm = m => {  // error to 2 significant figures, value to the same decimal place
+  if (!m.sem) return m.mean.toPrecision(3);
+  const d = Math.max(0, 1 - Math.floor(Math.log10(Math.abs(m.sem))));
+  return `${m.mean.toFixed(d)} ± ${m.sem.toFixed(d)}`;
+};
 const fresh = () => ({status: '', gates: [], cards: {}, steps: {}, viewer: '', chartAt: 0, kind: 'protein'});
 
 // ---------- runs list ----------
@@ -144,15 +171,29 @@ const PAGE = 20;
 let shown = PAGE, moreRuns = false, loadingRuns = false;
 async function refreshRuns() {
   try {
-    const {runs, more, waiting} = await api(`/runs?limit=${shown}`);
-    moreRuns = more;
-    $('#runs').innerHTML = runs.map(r => `<li data-id="${esc(r.id)}" class="${r.id === cur ? 'on' : ''}">
-      <div class="p">${esc(r.prompt)}</div>
-      <span class="chip ${r.pending || r.status === 'awaiting_input' ? 'you' : ''}">${r.pending || r.status === 'awaiting_input' ? 'needs you' : esc(r.status)}</span></li>`).join('')
+    const [{runs, more, waiting}, st] = await Promise.all([api(`/runs?limit=${shown}&q=${encodeURIComponent($('#filter').value.trim())}`), api('/studies').catch(() => [])]);
+    moreRuns = more; studies = st;
+    $('#studies-h').style.display = st.length ? '' : 'none';
+    $('#studies').innerHTML = st.map(s => `<li data-sid="${esc(s.id)}" class="${s.id === curStudy ? 'on' : ''}"><div class="p">${esc(s.name)}</div>
+      <span class="chip">${s.done}/${s.n} done${s.active ? ` · ${s.active} active` : ''}</span></li>`).join('');
+    const queue = runs.filter(r => r.status === 'queued').sort((a, b) => a.created - b.created).map(r => r.id);
+    const busy = runs.some(r => r.status === 'running') ? 1 : 0;
+    const label = r => r.pending || r.status === 'awaiting_input' ? 'needs you'
+      : r.status === 'queued' ? `queued · ${queue.indexOf(r.id) + busy} ahead` : r.status;
+    const visible = runs.filter(r => (!r.study_id || label(r) === 'needs you' || $('#filter').value.trim())  // study runs live in their study, unless searched for
+      && (r.status !== 'cancelled' || $('#show-cancelled').checked));
+    $('#runs').innerHTML = visible.map(r => `<li data-id="${esc(r.id)}" class="${r.id === cur ? 'on' : ''}">
+      <div class="p" title="${esc(r.prompt)}">${esc(r.title || r.prompt)}</div>
+      <span class="chip ${r.pending || r.status === 'awaiting_input' ? 'you' : ''}">${esc(label(r))}</span> <span class="small muted">${when(r.created)}</span>${r.note ? `<div class="small muted p" title="${esc(r.note)}">✎ ${esc(r.note)}</div>` : ''}</li>`).join('')
       + (more ? '<li class="small muted" data-more>Scroll for older runs…</li>' : '');
     document.title = (waiting ? `(${waiting}) ` : '') + 'Langevin';
+    if (S && S.status === 'queued' && queue.includes(cur)) {
+      $('#progress').style.display = 'block'; $('#progress .bar').style.display = 'none';
+      $('#progress span').textContent = `Queued: ${queue.indexOf(cur) + busy} run(s) ahead. Runs go one at a time.`;
+    }
     const a = $('aside');  // a tall screen with nothing to scroll: keep filling it
     if (more && a.scrollHeight <= a.clientHeight) setTimeout(a.onscroll, 0);
+    if (curStudy) loadStudy();
   } catch (e) { $('#health').textContent = 'Not connected: open the link printed by the server.'; }
 }
 $('aside').onscroll = async () => {  // load the next page only when scrolled to the end
@@ -162,26 +203,35 @@ $('aside').onscroll = async () => {  // load the next page only when scrolled to
   try { await refreshRuns(); } finally { loadingRuns = false; }
 };
 $('#runs').onclick = e => { const li = e.target.closest('li[data-id]'); if (li) select(li.dataset.id); };
+$('#studies').onclick = e => { const li = e.target.closest('li[data-sid]'); if (li) selectStudy(li.dataset.sid); };
+$('#show-cancelled').onchange = refreshRuns; $('#filter').oninput = () => { shown = PAGE; refreshRuns(); };
 $('#start').onclick = async () => {
   const prompt = $('#prompt').value.trim() || $('#prompt').placeholder;
   $('#start').disabled = true;
-  try { const r = await api('/runs', {prompt}); $('#prompt').value = ''; await refreshRuns(); select(r.id); }
+  try { const r = await api('/runs', {prompt, study_id: curStudy || undefined}); $('#prompt').value = ''; await refreshRuns(); select(r.id); }
   catch (e) { alertBox(e.message); } finally { $('#start').disabled = false; }
 };
 function alertBox(t) { add(`<div class="msg error">${esc(t)}</div>`); }
 
 // ---------- selecting a run (one code path: replay every event) ----------
+function leaveStudy() {
+  curStudy = null; document.body.classList.remove('study-mode'); $('#runbar').style.display = 'flex';
+  ['#s-repeat', '#s-csv', '#in-study'].forEach(s => $(s).style.display = 'none');
+  $('#title').contentEditable = 'false';
+}
 function select(id) {
   if (es) es.close();
+  leaveStudy();
   cur = id; S = fresh();
   Object.values(charts).forEach(c => c.destroy()); charts = {};
-  ['#p-temp','#p-pot','#p-dens','#p-rmsd','#p-rg','#p-rmsf','#p-q','#p-helix'].forEach(s => $(s).innerHTML = '');
+  ['#p-conv','#p-temp','#p-pot','#p-dens','#p-rmsd','#p-rg','#p-rmsf','#p-q','#p-helix'].forEach(s => $(s).innerHTML = '');
   $('#timeline').innerHTML = ''; $('#gates').innerHTML = ''; $('#files').innerHTML = ''; $('#log').innerHTML = '';
-  $('#report').innerHTML = '<p class="muted">No report yet.</p>';
+  $('#report').innerHTML = '<p class="muted">No report yet.</p>'; $('#charts-hint').style.display = '';
   $('#progress').style.display = 'none';
   $('#viewer').innerHTML = '<div class="empty">The structure appears here after preparation.</div>'; viewer = null;
   refreshRuns();
-  api('/runs/' + id).then(r => { $('#title').textContent = r.prompt; if (r.plan) S.kind = r.plan.kind || 'protein'; });
+  api('/runs/' + id).then(r => { $('#title').textContent = r.prompt; if (r.plan) S.kind = r.plan.kind || 'protein'; pickStudy(r.study_id);
+    $('#note').value = r.note || ''; $('#export').href = `/api/runs/${id}/export`; });
   es = new EventSource(`/api/runs/${id}/events`);
   es.onmessage = m => { if (cur === id) handle(JSON.parse(m.data)); };
 }
@@ -210,12 +260,15 @@ function handle(ev) {
       break;
     }
     case 'approval.requested': approvalCard(d); break;
-    case 'approval.resolved': resolveCard(d); break;
+    case 'approval.resolved': resolveCard(d, ev.ts); break;
     case 'gate.result':
-      S.gates.push(d);
-      add(`<div class="gate"><span class="chip ${d.status}">${d.status}</span> rung ${d.rung} · ${esc(d.name)}</div>`);
-      renderGates(); break;
-    case 'job.progress': progress(d); refreshCharts(false); break;
+      S.gates.push(d); renderGates();
+      if (d.status !== 'pass') { add(`<div class="gate"><span class="chip ${d.status}">${d.status}</span> <b>${esc(d.name)}</b>: ${esc(d.detail)}</div>`); break; }
+      if (!S.passEl || S.passEl !== $('#timeline').lastElementChild) { S.passEl = add(''); S.passed = []; }
+      S.passed.push(d.name);  // consecutive passes share one collapsed line
+      S.passEl.innerHTML = `<details class="gate"><summary><span class="chip pass">pass</span> ${S.passed.length} check${S.passed.length > 1 ? 's' : ''} passed</summary>${S.passed.map(esc).join(' · ')}</details>`;
+      break;
+    case 'job.progress': progress(d, ev.ts); refreshCharts(false); break;
     case 'job.status': if (d.status !== 'running') { refreshCharts(true); } break;
     case 'report.ready':
       add(`<div class="msg"><b>Report ready</b>: ${d.pass} checks passed, ${d.warn} warnings, ${d.fail} failed.
@@ -243,7 +296,7 @@ async function rerun(newSeed) {
   if (!r.plan) return alertBox('This run never got an approved plan, so there is nothing to re-run.');
   const plan = {...r.plan, seed: newSeed ? 1 + Math.floor(Math.random() * 999999) : r.plan.seed};
   const label = newSeed ? `Replica (seed ${plan.seed})` : 'Re-run';
-  try { const n = await api('/runs', {prompt: `${label} of ${r.id}: ${r.prompt}`, plan}); await refreshRuns(); select(n.id); }
+  try { const n = await api('/runs', {prompt: `${label} of ${r.id}: ${r.prompt}`, plan, study_id: r.study_id || undefined}); await refreshRuns(); select(n.id); }
   catch (e) { alertBox(e.message); }
 }
 $('#rerun').onclick = () => rerun(false);
@@ -258,17 +311,146 @@ $('#send').onclick = async () => {
   try { await api(`/runs/${cur}/messages`, {text}); $('#reply').value = ''; } catch (e) { alertBox(e.message); }
 };
 
-function progress(d) {
-  $('#progress').style.display = 'block';
+const when = ts => new Date(ts * 1000).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+const dur = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+function progress(d, ts) {
+  if (S.status !== 'running') return;
+  $('#progress').style.display = 'block'; $('#progress .bar').style.display = '';
+  if (!S.p0 || d.time_ps < S.p0.ps) S.p0 = {ts, ps: d.time_ps};  // rate from event timestamps, so it is right on replay too
+  const rate = (d.time_ps - S.p0.ps) / (ts - S.p0.ts), left = rate > 0 && ts - S.p0.ts > 20 ? ` · about ${dur((d.total_ps - d.time_ps) / rate)} left` : '';
   $('#progress .bar>div').style.width = (100 * d.time_ps / d.total_ps).toFixed(1) + '%';
   $('#progress span').textContent = `${d.stage} · ${d.time_ps.toFixed(0)} / ${d.total_ps} ps · ` +
-    `T ${d.latest.temperature_K.toFixed(1)} K` + (S.kind === 'interface' ? '' : ` · ρ ${d.latest.density_gml.toFixed(3)} g/mL`);
+    `T ${d.latest.temperature_K.toFixed(1)} K` + (S.kind === 'interface' ? '' : ` · ρ ${d.latest.density_gml.toFixed(3)} g/mL`) + left;
 }
+
+$('#note').onkeydown = async e => {
+  if (e.key !== 'Enter') return;
+  try { await api(`/runs/${cur}/note`, {text: e.target.value}); e.target.blur(); refreshRuns(); } catch (err) { alertBox(err.message); }
+};
+
+// ---------- studies ----------
+function pickStudy(sid) {
+  const p = $('#study-pick'); p.style.display = ''; $('#study-new').style.display = 'none';
+  p.innerHTML = '<option value="">Not in a study</option>' + studies.map(s =>
+    `<option value="${esc(s.id)}" ${s.id === sid ? 'selected' : ''}>Study: ${esc(s.name)}</option>`).join('') + '<option value="__new">New study…</option>';
+  p.dataset.was = sid || '';
+}
+$('#study-pick').onchange = async e => {
+  const v = e.target.value, was = e.target.dataset.was;
+  if (v === '__new') { e.target.style.display = 'none'; $('#study-new').style.display = ''; $('#study-new').focus(); return; }
+  try {
+    if (v) await api(`/studies/${v}`, {add: [cur]}); else if (was) await api(`/studies/${was}`, {remove: [cur]});
+    e.target.dataset.was = v; refreshRuns();
+  } catch (err) { alertBox(err.message); }
+};
+$('#study-new').onkeydown = async e => {
+  if (e.key === 'Escape') return pickStudy($('#study-pick').dataset.was);
+  if (e.key !== 'Enter' || !e.target.value.trim()) return;
+  try { const st = await api('/studies', {name: e.target.value.trim(), add: [cur]}); e.target.value = ''; await refreshRuns(); pickStudy(st.id); }
+  catch (err) { alertBox(err.message); }
+};
+async function selectStudy(sid) {
+  if (es) es.close(); es = null;
+  cur = null; curStudy = sid; studyKey = '';
+  document.body.classList.add('study-mode');
+  ['#rerun', '#replica', '#cancel', '#study-pick', '#study-new', '#progress', '#banner', '#composer', '#runbar'].forEach(s => $(s).style.display = 'none');
+  ['#s-repeat', '#s-csv', '#in-study'].forEach(s => $(s).style.display = '');
+  $('#status').textContent = 'study'; $('#status').className = 'chip';
+  $('#timeline').innerHTML = '<p class="muted">Loading…</p>';
+  refreshRuns(); await loadStudy();
+}
+async function loadStudy() {
+  const sid = curStudy, st = await api('/studies/' + sid).catch(() => null);
+  if (!st || sid !== curStudy) return;
+  const k = JSON.stringify(st); if (k === studyKey) return;  // re-render only when something changed
+  studyKey = k; studyData = st; renderStudy();
+}
+$('#title').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
+$('#title').onblur = () => {
+  const name = $('#title').textContent.trim();
+  if (curStudy && name && name !== studyData.name) api(`/studies/${curStudy}`, {name}).then(() => { studyKey = ''; refreshRuns(); });
+};
+const short = l => l.split(' = ')[0];  // 'Surface pressure Π = γ(pure water) - …' -> 'Surface pressure Π'
+function renderStudy() {
+  const st = studyData, qs = {}, dead = r => ['failed', 'cancelled'].includes(r.status);
+  // in a fixed box the molecule count follows from the area per molecule: one column is enough (the CSV keeps both)
+  const cols = st.varied.includes('area_per_molecule_A2') ? st.varied.filter(k => k !== 'n_per_interface') : st.varied;
+  const nDead = st.points.reduce((n, p) => n + p.runs.filter(dead).length, 0);
+  if (document.activeElement !== $('#title')) $('#title').textContent = st.name;
+  $('#title').contentEditable = 'true'; $('#title').title = 'Click to rename';
+  $('#in-study').textContent = `New runs started here join “${st.name}”.`;
+  st.points.forEach(p => Object.entries(p.metrics).forEach(([k, m]) => qs[k] = `${short(m.label)} (${m.unit})`));
+  if (!qs[sy]) sy = qs.surface_pressure ? 'surface_pressure' : Object.keys(qs)[0];
+  const numeric = st.varied.filter(k => st.points.every(p => typeof p.params[k] === 'number'));
+  if (!st.varied.includes(sx)) sx = numeric[0] || st.varied[0];
+  const unitless = sy ? qs[sy] : 'Result';
+  const rows = st.points.map(p => {
+    const m = p.metrics[sy], waiting = p.runs.filter(r => ACTIVE.includes(r.status)).length;
+    return `<tr>${cols.map(k => `<td>${esc(p.params[k])}</td>`).join('')}<td>${m ? fmtm(m) : '—'}</td>
+      <td>${p.n}${waiting ? ` <span class="chip">+${waiting} to come</span>` : ''}</td>
+      <td class="small muted">${p.n >= 2 ? 'spread between runs' : p.n === 1 ? 'single run' : ''}</td></tr>`;
+  }).join('');
+  const runs = st.points.map(p => `<div class="small muted" style="margin-top:10px">${cols.map(k => `${esc(LABEL[k] || k)}: ${esc(p.params[k])}`).join(' · ') || 'Runs'}</div>`
+    + p.runs.filter(r => showDead || !dead(r)).map(r => `<div class="srun" data-id="${esc(r.id)}"><span class="chip ${r.status === 'done' ? 'pass' : r.status === 'failed' ? 'fail' : ''}">${esc(r.status)}</span> ${esc(r.title)}</div>`).join('')).join('');
+  $('#timeline').innerHTML = `<p class="small muted">${st.n_runs} runs in ${st.points.length} point(s). A point is a set of runs whose plans differ only in the random seed.
+      With 2 or more finished runs its error bar is the spread between them (± SEM); with one run, that run's own block error.</p>
+    <table class="list"><tr>${cols.map(k => `<th>${esc(LABEL[k] || k)}</th>`).join('')}<th>${esc(unitless)}</th><th>Finished runs</th><th>Error bar</th></tr>${rows}</table>
+    <h3 style="font-size:14px;margin:16px 0 0">Runs${nDead ? ` <label class="small muted" style="font-weight:400;cursor:pointer"><input type="checkbox" id="s-dead" style="width:auto;vertical-align:-2px" ${showDead ? 'checked' : ''}> show ${nDead} failed or cancelled</label>` : ''}</h3>${runs}`;
+  if ($('#s-dead')) $('#s-dead').onchange = e => { showDead = e.target.checked; renderStudy(); };
+  $('#study-right').innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="small">Plot <select id="s-y" style="width:auto">${Object.entries(qs).map(([k, l]) => `<option value="${k}" ${k === sy ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label class="small">against <select id="s-x" style="width:auto">${cols.map(k => `<option value="${k}" ${k === sx ? 'selected' : ''}>${esc(LABEL[k] || k)}</option>`).join('')}</select></label></div>
+    <div id="s-plot" style="margin-top:10px"></div>
+    <p class="small muted">Error bars: ± 1 SEM.</p>`;
+  $('#s-y').onchange = e => { sy = e.target.value; renderStudy(); };
+  $('#s-x').onchange = e => { sx = e.target.value; renderStudy(); };
+  studyPlot(st);
+}
+function studyPlot(st) {
+  if (charts.study) { charts.study.destroy(); delete charts.study; }
+  const el = $('#s-plot');
+  const pts = st.points.filter(p => p.metrics[sy] && typeof p.params[sx] === 'number')
+    .map(p => [p.params[sx], p.metrics[sy].mean, p.metrics[sy].sem || 0]).sort((a, b) => a[0] - b[0]);
+  if (pts.length < 2) { el.innerHTML = '<p class="muted small">A plot needs 2 or more finished points that differ in a numeric setting.</p>'; return; }
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), er = pts.map(p => p[2]);
+  const lo = Math.min(...ys.map((y, i) => y - er[i])), hi = Math.max(...ys.map((y, i) => y + er[i])), pad = (hi - lo) * 0.1 || 1;
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--muted'), acc = css.getPropertyValue('--accent').trim();
+  const m0 = st.points.find(p => p.metrics[sy]).metrics[sy];
+  charts.study = new uPlot({width: el.clientWidth || 420, height: 300, legend: {show: false},
+    scales: {x: {time: false}, y: {range: [lo - pad, hi + pad]}},
+    axes: [{stroke: ink, label: LABEL[sx] || sx, grid: {stroke: '#8882'}}, {stroke: ink, size: 60, label: `${short(m0.label)} (${m0.unit})`, grid: {stroke: '#8882'}}],
+    series: [{}, {stroke: acc, width: 1.5, points: {show: true, size: 8, fill: acc}}],
+    hooks: {draw: [u => {  // error bars
+      const c = u.ctx, r = devicePixelRatio; c.save(); c.strokeStyle = acc; c.lineWidth = 1.5 * r;
+      xs.forEach((x, i) => { const px = u.valToPos(x, 'x', true), a = u.valToPos(ys[i] - er[i], 'y', true), b = u.valToPos(ys[i] + er[i], 'y', true);
+        c.beginPath(); c.moveTo(px, a); c.lineTo(px, b); c.moveTo(px - 4 * r, a); c.lineTo(px + 4 * r, a); c.moveTo(px - 4 * r, b); c.lineTo(px + 4 * r, b); c.stroke(); });
+      c.restore(); }]}}, [xs, ys], el);
+}
+$('#timeline').addEventListener('click', e => { const r = e.target.closest('.srun'); if (r) select(r.dataset.id); });
+$('#s-csv').onclick = () => {
+  const st = studyData, keys = [...new Set(st.points.flatMap(p => Object.keys(p.metrics)))];
+  const cell = v => /[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? '');
+  const lines = [[...st.varied, 'finished_runs', ...keys.flatMap(k => [k, k + '_sem'])].map(cell).join(',')]
+    .concat(st.points.map(p => [...st.varied.map(k => p.params[k]), p.n, ...keys.flatMap(k => [p.metrics[k]?.mean, p.metrics[k]?.sem])].map(cell).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], {type: 'text/csv'}));
+  a.download = st.name.replace(/[^\w.-]+/g, '_') + '.csv'; a.click();
+};
+let repeatArmed = 0;
+$('#s-repeat').onclick = async () => {  // two clicks: this queues hours of compute
+  const pts = studyData.points.filter(p => p.runs.some(r => r.status === 'done')), b = $('#s-repeat');
+  if (Date.now() - repeatArmed > 4000) { repeatArmed = Date.now(); b.textContent = `Click again to queue ${2 * pts.length} runs`;
+    setTimeout(() => b.textContent = 'Add 2 runs per point', 4000); return; }
+  repeatArmed = 0; b.disabled = true;
+  try { for (const p of pts) await api(`/runs/${p.runs.find(r => r.status === 'done').id}/replicas`, {n: 2}); studyKey = ''; await refreshRuns(); }
+  catch (e) { $('#timeline').insertAdjacentHTML('afterbegin', `<div class="msg error">${esc(e.message)}</div>`); }
+  finally { b.disabled = false; b.textContent = 'Add 2 runs per point'; }
+};
 
 // ---------- approvals ----------
 function approvalCard(d) {
   const body = d.kind === 'plan' ? planBody(d.payload) : prepBody(d.payload);
-  const el = add(`<div class="card" data-aid="${d.approval_id}"><h3>${esc(d.title)}</h3>${body}
+  const el = add(`<div class="card" data-aid="${d.approval_id}"><h3>${esc(d.title)}</h3><div class="cbody">${body}</div>
     <div class="actions">
       <button class="primary" data-act="approve">Approve</button>
       ${d.kind === 'plan' ? '<button data-act="edit" disabled>Submit edits</button>' : ''}
@@ -291,11 +473,16 @@ function approvalCard(d) {
     catch (e) { card.querySelector('[data-result]').textContent = e.message; card.querySelectorAll('button[data-act=approve],button[data-act=reject]').forEach(b => b.disabled = false); }
   });
 }
-function resolveCard(d) {
+function resolveCard(d, ts) {
   const card = S.cards[d.approval_id]; if (!card) return;
   card.classList.add('done');
-  card.querySelectorAll('button,input,select').forEach(b => b.disabled = true);
-  card.querySelector('[data-result]').textContent = `Resolved: ${d.decision}${d.comment ? ' — ' + d.comment : ''}`;
+  card.querySelectorAll('input,select').forEach(b => b.disabled = true);
+  card.querySelector('.actions').remove();
+  const body = card.querySelector('.cbody'); body.hidden = true;
+  card.querySelector('h3').onclick = () => { body.hidden = !body.hidden; card.classList.toggle('open', !body.hidden); };
+  const verb = {approve: 'Approved', reject: 'Rejected', edit: 'Edits submitted'}[d.decision] || d.decision;
+  const when = ts ? new Date(ts * 1000).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+  card.querySelector('[data-result]').innerHTML = `<span class="chip ${d.decision === 'reject' ? 'fail' : 'pass'}">${verb}</span> ${when}${d.comment ? ' — ' + esc(d.comment) : ''}`;
 }
 function planBody(p) {
   const plan = p.plan;
@@ -379,7 +566,12 @@ async function loadReport() {
   $('#report').innerHTML = (rep.unverified.length ? `<div class="del"><b>Evidence check failed.</b> ${rep.unverified.map(esc).join('; ')}</div>` : '') +
     `<div class="small muted">Written by ${esc(rep.author)} · checks: <span class="chip pass">${c.pass} pass</span>
      <span class="chip warn">${c.warn} warn</span> <span class="chip fail">${c.fail} fail</span> · click a number to see its evidence</div>` +
-    markdown(rep.markdown) + '<div id="replicas-live"></div><div id="drawer"></div>';
+    markdown(rep.markdown) + '<div id="replicas-live"></div><div id="drawer"></div><div id="methods"></div>';
+  api(`/runs/${cur}/methods`).then(m => {
+    $('#methods').innerHTML = `<h3>Methods <button id="copy-m" class="small" style="padding:1px 8px;font-weight:400">Copy</button></h3>
+      <p class="small muted">Written by code from the approved plan, not by the model.</p><p class="small" style="white-space:pre-wrap">${esc(m.text)}</p>`;
+    $('#copy-m').onclick = () => navigator.clipboard.writeText(m.text).then(() => $('#copy-m').textContent = 'Copied');
+  }).catch(() => {});
   api(`/runs/${cur}/replicas`).then(g => {
     if (g.n < 2 || g.n <= ((rep.replicas || {}).n || 0)) return;
     const rows = Object.values(g.metrics).map(m => `<tr><td>${esc(m.label)} (${esc(m.unit)})</td><td>${m.values.map(v => v.toPrecision(3)).join(', ')}</td>`
@@ -390,12 +582,13 @@ async function loadReport() {
       + `<th>Replica values</th><th>Mean ± SEM</th><th>95% CI</th><th>Flag</th></tr>${rows}</table>`;
   }).catch(() => {});
   $('#report').onclick = e => {
+    const go = e.target.closest('a[data-run]'); if (go) { e.preventDefault(); return select(go.dataset.run); }
     const a = e.target.closest('a.claim'); if (!a) return; e.preventDefault();
     const m = rep.metrics[a.dataset.claim];
     (a.closest('p, li') || a).after($('#drawer'));  // show the evidence right under the clicked number
     $('#drawer').style.display = 'block';
     $('#drawer').innerHTML = `<b>${esc(m.label)}</b>: ${esc(a.textContent)}<br>
-      <span class="small">Method: ${esc(m.method)}${m.n_eff != null ? ` · ${m.n_eff} effective samples, ${m.discarded} frames discarded` : ''}<br>
+      <span class="small">Method: ${esc(m.method).replace(/\b\d{8}-\d{6}-[0-9a-f]{4}\b/g, id => `<a href="#" data-run="${id}">${id}</a>`)}${m.n_eff != null ? ` · ${m.n_eff} effective samples, ${m.discarded} frames discarded` : ''}<br>
       Source: ${m.artifact ? `<a href="/api/artifacts/${m.artifact}">${esc(m.source)}</a> <code>sha256 ${m.artifact.slice(0, 16)}…</code>`
                            : `${esc(m.source)} (a published reference value, not computed in this run)`}</span>`;
   };
@@ -405,21 +598,25 @@ async function loadFiles() {
   const a = await api(`/runs/${cur}/artifacts`);
   $('#files').innerHTML = `<table class="list"><tr><th>File</th><th>Kind</th><th>Size</th><th>SHA-256</th></tr>` +
     a.map(f => `<tr><td><a href="/api/runs/${cur}/files/${encodeURIComponent(f.name)}">${esc(f.name)}</a></td><td>${esc(f.kind)}</td>
-      <td>${(f.size / 1024).toFixed(0)} KB</td><td><code>${f.sha256.slice(0, 12)}…</code></td></tr>`).join('') + '</table>';
+      <td>${f.size < 1024 ? f.size + ' B' : f.size < 1048576 ? (f.size / 1024).toFixed(0) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB'}</td><td><code>${f.sha256.slice(0, 12)}…</code></td></tr>`).join('') + '</table>';
 }
+const brief = d => Object.entries(d).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object')
+  .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${String(v).slice(0, 48)}`).slice(0, 4).join(' · ');
 async function loadLog() {
   if (!cur) return;
   const l = await api(`/runs/${cur}/log`);
   $('#log').innerHTML = `<p class="small">${l.chain.ok ? `<span class="chip pass">chain verified</span> ${l.chain.entries} entries in the workspace log`
       : `<span class="chip fail">chain broken at entry ${l.chain.broken_at}</span>`}</p><table class="list">` +
     l.entries.map(e => `<tr><td>${e.seq}</td><td>${new Date(e.ts * 1000).toLocaleTimeString()}</td><td>${esc(e.actor)}</td>
-      <td><b>${esc(e.action)}</b><br><code class="muted">${esc(JSON.stringify(e.data)).slice(0, 220)}</code></td></tr>`).join('') + '</table>';
+      <td><details><summary><b>${esc(e.action)}</b> <span class="muted">${esc(brief(e.data))}</span></summary>
+        <code class="muted" style="white-space:pre-wrap;word-break:break-all">${esc(JSON.stringify(e.data, null, 1))}</code></details></td></tr>`).join('') + '</table>';
 }
 
 // ---------- charts ----------
 function plot(id, title, x, y, label, xlabel = 'time (ps)') {
   const el = document.getElementById(id);
   if (!x || !x.length) return;
+  if (id.startsWith('p-')) $('#charts-hint').style.display = 'none';
   if (charts[id]) { charts[id].setData([x, y]); return; }
   const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--muted'), acc = css.getPropertyValue('--accent');
   charts[id] = new uPlot({title, width: el.clientWidth || 420, height: 160, scales: {x: {time: false}}, legend: {show: false},
@@ -438,6 +635,8 @@ async function refreshCharts(force) {
     const pr = await api(`/runs/${cur}/profile`);
     plot('p-dens', 'Water density across the slab (g/mL)', pr.z_nm, pr.water_density_gml, 'g/mL', 'z (nm)');
     if (pr.head_number_density_nm3) plot('p-rmsd', 'Surfactant head groups (per nm³)', pr.z_nm, pr.head_number_density_nm3, 'nm⁻³', 'z (nm)');
+    const cv = await api(`/runs/${cur}/convergence`).catch(() => ({}));  // has the result settled?
+    plot('p-conv', 'Surface tension so far (mN/m): flat at the end = settled', cv.time_ps, cv.surface_tension_mNm, 'mN/m');
     return;
   }
   plot('p-dens', 'Density (g/mL)', t.time_ps, t.density_gml, 'g/mL');
@@ -473,12 +672,23 @@ async function showStructure(id, traj) {
   await viewer.loadStructureFromUrl(base + model, 'pdb');
   S.viewer = 'struct'; await showAllAtoms();
 }
-async function showAllAtoms() {  // Mol*'s default preset hides water, which is most of an interface system
+async function showAllAtoms() {
+  const pl = viewer.plugin, bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  try { pl.canvas3d.setProps({renderer: {backgroundColor: parseInt(bg.slice(1), 16)}}); } catch (e) { console.warn(e); }  // match the theme
   if (S.kind !== 'interface') return;
-  const st = viewer.plugin.managers.structure.hierarchy.current.structures[0];
-  if (st) await viewer.plugin.builders.structure.representation.addRepresentation(st.cell,
-    {type: 'ball-and-stick', color: 'element-symbol', typeParams: {sizeFactor: 0.25}});
-  viewer.plugin.managers.camera.reset();
+  const st = pl.managers.structure.hierarchy.current.structures[0];
+  // Mol*'s default preset hides water, which is most of an interface system: draw it thin so the surfactant stands out
+  if (st) await pl.builders.structure.representation.addRepresentation(st.cell,
+    {type: 'ball-and-stick', color: 'element-symbol', typeParams: {sizeFactor: 0.12, alpha: 0.5}});
+  try {  // periodic box outline, so the vacuum is visible
+    const model = pl.managers.structure.hierarchy.current.models[0];
+    if (model && !model.unitcell) await pl.builders.structure.tryCreateUnitcell(model.cell, undefined, {isHidden: false});
+  } catch (e) { console.warn('no box outline', e); }
+  pl.managers.camera.reset();
+  try {  // side view: z (the surface normal) up, looking along y
+    const s = pl.canvas3d.camera.getSnapshot(), t = s.target, d = Math.hypot(s.position[0] - t[0], s.position[1] - t[1], s.position[2] - t[2]);
+    pl.canvas3d.camera.setState({...s, position: [t[0], t[1] - d, t[2]], up: [0, 0, 1]}, 0);
+  } catch (e) { console.warn(e); }
 }
 
 // ---------- tabs and boot ----------

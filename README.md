@@ -10,6 +10,8 @@ Describe a simulation in a sentence. Langevin plans it, builds the system, runs 
 
 ![Langevin walkthrough: type a request, approve the plan and the prepared structure, watch the run live, then read the evidence-checked report](docs/demo.gif)
 
+▶ [Watch the full walkthrough as video (MP4, 1 min 54 s, with captions)](docs/demo.mp4)
+
 ---
 
 ## How it works
@@ -111,9 +113,13 @@ workspace/            runs and database (not in git)
 | Check | Langevin | Reference |
 |---|---|---|
 | Water surface tension, TIP3P, 300 K | 53.7 ± 2.0 mN/m | 52.3 mN/m (Vega & de Miguel 2007) |
-| SDS surface pressure, 45 Å² | 23.4 ± 3.3 mN/m | single run; repeats pending |
+| SDS surface pressure–area curve, 45–87 Å² | Π rises from 5.9 to 23.4 mN/m on compression | 1 run per point; repeats pending |
 | Protein check thresholds | 24 calibration runs, 5 proteins, 0 false failures | see `docs/calibration.md` |
 | Single-run vs replica error bars | single-run RMSD error 9.8× too small | why replicas matter |
+
+![SDS surface pressure against area per molecule: pressure rises from 5.9 mN/m at 87 Å² to 23.4 mN/m at 45 Å²; the 35 Å² point has negative surface tension and is excluded](docs/sds-isotherm.png)
+
+At 35 Å² the film is squeezed past what it can hold flat: surface tension goes negative, and a check now fails such runs.
 
 ---
 
@@ -129,7 +135,7 @@ The goal is 10/10 on all three tracks. Ticked items are done.
 - [x] Proteins and surfactant monolayers
 - [x] Replicas with between-run error bars
 - [x] 3D trajectory viewer and live charts
-- [ ] SDS surface pressure–area curve compared with published data *(running)*
+- [ ] SDS surface pressure–area curve compared with published data *(curve done, 1 run per point; repeats and literature comparison pending)*
 - [ ] Guided first-run tour and example gallery
 - [ ] One-page shareable report (PDF or link)
 - [ ] Polished frontend (components instead of one HTML file)

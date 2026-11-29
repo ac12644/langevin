@@ -107,7 +107,7 @@ def test_evidence_check():
     rep, g = build_report("At 300 K with Amber14SB and TIP3P, 1L2Y had RMSD {{metric:rmsd_ca_mean}}.", metrics, plan)
     assert g["status"] == "pass" and "(#claim:rmsd_ca_mean)" in rep["markdown"]
     assert build_report("RMSD {{metric:rmsd_ca_mean}} Å.", metrics, plan)[0]["markdown"] == \
-        "RMSD [1.23 ± 0.05 Å](#claim:rmsd_ca_mean)."
+        "RMSD [1.234 ± 0.050 Å](#claim:rmsd_ca_mean)."  # error to 2 s.f., value to match
     assert build_report("RMSD {{metric:rmsd_ca_mean}} over 3 ns.", metrics, plan)[1]["status"] == "fail"
     assert build_report("RMSD was 3.7 Å.", metrics, plan)[1]["status"] == "fail"
     assert build_report("RMSD {{metric:nope}}.", metrics, plan)[1]["status"] == "fail"
@@ -171,6 +171,68 @@ def test_replica_aggregation():
     assert replicas.aggregate({**plan, "temperature_K": 310.0})["n"] == 0  # a different plan is a different group
 
 
+def test_study_groups_points_and_combines_replicas():
+    import json as _json
+    import time as _time
+    from langevin import app
+    from langevin.store import STORE, WORKSPACE
+    base = StudyPlan(pdb_id="8YYY").model_dump()
+    rows = [("st-0", 300.0, 1, 2.0), ("st-1", 300.0, 2, 4.0), ("st-2", 310.0, 1, 5.0)]  # 2 replicas at 300 K, 1 at 310 K
+    for i, (rid, T, seed, v) in enumerate(rows):
+        (WORKSPACE / "runs" / rid).mkdir(parents=True, exist_ok=True)
+        (WORKSPACE / "runs" / rid / "metrics.json").write_text(_json.dumps({"rg": {"label": "Rg", "unit": "Å", "value": v, "sem": 0.1}}))
+        STORE.x("INSERT OR REPLACE INTO runs(id, prompt, status, created, plan) VALUES(?,?,?,?,?)",
+                rid, "t", "done", _time.time() + i, _json.dumps({**base, "temperature_K": T, "seed": seed}))
+    sid = app.create_study(app.StudyEdit(name="T scan", add=[r[0] for r in rows]))["id"]
+    st = app.get_study(sid)
+    assert st["varied"] == ["temperature_K"] and [p["params"]["temperature_K"] for p in st["points"]] == [300.0, 310.0]
+    a, b = st["points"]
+    assert a["n"] == 2 and a["metrics"]["rg"]["mean"] == 3.0 and abs(a["metrics"]["rg"]["sem"] - 1.0) < 1e-9  # between runs
+    assert b["n"] == 1 and b["metrics"]["rg"]["sem"] == 0.1  # single run: its own error bar
+    assert app.edit_study(sid, app.StudyEdit(remove=["st-2"]))["n_runs"] == 2
+
+
+def test_run_list_search():
+    import time as _time
+    from langevin import app
+    from langevin.store import STORE
+    STORE.x("INSERT OR REPLACE INTO runs(id, prompt, status, created, note) VALUES(?,?,?,?,?)", "q-1", "zebrafish lysozyme", "done", _time.time(), "check tilt")
+    STORE.x("INSERT OR REPLACE INTO runs(id, prompt, status, created) VALUES(?,?,?,?)", "q-2", "zebrafish insulin", "failed", _time.time())
+    ids = lambda q: {r["id"] for r in app.list_runs(limit=50, q=q)["runs"]}
+    assert ids("zebrafish") == {"q-1", "q-2"} and ids("Zebrafish FAILED") == {"q-2"} and ids("tilt") == {"q-1"} and ids("no-such-run") == set()
+
+
+def test_one_server_per_workspace():
+    from langevin import app
+    first = app.claim_workspace()
+    assert first is not None and app.claim_workspace() is None  # a second server must not start (it would fail live runs)
+    first.close()
+    assert app.claim_workspace() is not None
+
+
+def test_running_tension_and_missing_control_warning():
+    from langevin import interface
+    plan = StudyPlan(kind="interface", surfactant="SDS", n_per_interface=10, area_per_molecule_A2=100.0)  # A = 10 nm2
+    du = 0.5
+    df = pd.DataFrame({"stage": ["production"] * 200, "time_ps": np.arange(200) * 0.5,
+                       "du_plus_kJmol": [du] * 200, "du_minus_kJmol": [-du] * 200})
+    r = interface.running_tension(df, plan)
+    want = du / (2 * 10.0 * interface.EPS) * interface.KJMOL_NM2_TO_MN_M  # constant dU: every prefix gives the same gamma
+    assert len(r["time_ps"]) > 10 and r["time_ps"][-1] == 99.5 and all(abs(g - want) < 1e-9 for g in r["surface_tension_mNm"])
+    m = {"water_density_centre": {"value": 1.0}, "surface_tension_forward": {"value": 30.0},
+         "surface_tension_backward": {"value": 30.0}, "surface_tension": {"value": 30.0, "sem": 1.0}}
+    status = lambda mm: {g["name"]: g["status"] for g in interface.gates(mm, plan)}.get("matched water control")
+    assert status(m) == "warn" and status({**m, "surface_pressure": {"value": 20.0}}) is None
+
+
+def test_methods_text_comes_from_the_plan():
+    from langevin.report import methods
+    t = methods(StudyPlan(kind="interface", surfactant="SDS", production_ps=2000.0, seed=7).model_dump(), "8.6.1")
+    assert "OpenMM 8.6.1" in t and "25 SDS molecules" in t and "2000 ps production" in t and "seed 7" in t and "[TA]" in t
+    t = methods(StudyPlan(pdb_id="1L2Y", temperature_K=310.0).model_dump(), "8.6.1")
+    assert "PDB 1L2Y" in t and "310 K" in t and "ff14SB" in t and "[TA]" not in t
+
+
 def test_interface_plan_and_static_checks():
     from langevin.plan import heuristic_plan
     p = heuristic_plan("Surface tension of an SDS monolayer at the air-water interface, 50 Å2 per molecule")
@@ -193,6 +255,14 @@ def test_surface_tension_formula():
     assert abs(interface.surface_tension([-du] * 50, A, 300, -1) - g) < 1e-9  # backward sign convention
 
 
+def test_negative_surface_tension_fails():
+    from langevin import interface
+    m = lambda g: {"water_density_centre": {"value": 1.0}, "surface_tension_forward": {"value": g},
+                   "surface_tension_backward": {"value": g}, "surface_tension": {"value": g, "sem": 1.0}}
+    status = lambda g: {x["name"]: x["status"] for x in interface.gates(m(g), None)}["positive surface tension"]
+    assert status(30.0) == "pass" and status(-3.0) == "fail"
+
+
 def test_interface_build_geometry(tmp_path):
     import numpy as np
     from openmm import app
@@ -210,6 +280,22 @@ def test_interface_build_geometry(tmp_path):
     q = sum(f.getParticleParameters(i)[0]._value for f in system.getForces() if type(f).__name__ == "NonbondedForce"
             for i in range(f.getNumParticles()))
     assert abs(q) < 1e-6
+
+
+def test_surfactant_tails_do_not_overlap(tmp_path):
+    import numpy as np
+    from openmm import app
+    from langevin import interface
+    from langevin.plan import FORCEFIELDS
+    ff = app.ForceField(*FORCEFIELDS["charmm36-tip3p"])
+    rec = interface.build("SDS", 25, 45.0, 3.0, 4.0, ff, tmp_path, seed=4)  # seed 4 used to overlap two tails
+    top, x, L = rec["topology"], rec["positions"], rec["box_nm"][0]
+    mols = {}
+    for a in top.atoms():
+        if a.residue.name == "SDS":
+            mols.setdefault(a.residue.index, []).append(a.index)
+    m = [x[v] for v in mols.values()]
+    assert min(interface._min_gap(a, b, L) for i, a in enumerate(m) for b in m[i + 1:]) >= 0.15  # was 0.015
 
 
 def test_control_is_pure_water_same_box():
@@ -230,3 +316,42 @@ def test_control_is_pure_water_same_box():
     want = StudyPlan(**base, surfactant="SDS", n_per_interface=20, area_per_molecule_A2=56.25)
     g, sem, ids = interface.control(want)
     assert (g, ids) == (52.0, "ctl-water")
+
+
+def test_report_can_be_rewritten_after_network_loss(monkeypatch):
+    import json, time
+    import anthropic, httpx
+    from langevin import llm, pipeline, report
+    from langevin.store import STORE
+
+    def offline(*a, **k):
+        raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "report", offline)
+    monkeypatch.setattr(report, "template", lambda *a: "Surface tension was {{metric:surface_tension}}.")
+    plan = StudyPlan(kind="interface", forcefield="charmm36-tip3p", surfactant="none")
+    m = {"surface_tension": {"label": "Surface tension", "unit": "mN/m", "value": 55.1, "sem": 2.4, "n_eff": None,
+                             "source": "progress.csv", "artifact": None}}
+
+    def fake_run(rid, reached):
+        pipeline.run_dir(rid).mkdir(parents=True)
+        (pipeline.run_dir(rid) / "metrics.json").write_text(json.dumps(m))
+        STORE.x("INSERT INTO runs(id, prompt, status, created, plan) VALUES(?,?,?,?,?)",
+                rid, "t", "failed", time.time(), plan.model_dump_json())
+        STORE.emit(rid, "gate.result", rung=3, name="positive surface tension", status="pass", detail="55.1")
+        if reached:
+            STORE.emit(rid, "step.started", step="report", label="Writing the report")
+
+    fake_run("t-early", reached=False)  # failed before its checks were all passed: no report allowed
+    with pytest.raises(ValueError):
+        pipeline.rereport("t-early")
+    fake_run("t-net", reached=True)
+    pipeline.rereport("t-net")
+    for _ in range(100):
+        if pipeline._status_of("t-net") not in pipeline.ACTIVE:
+            break
+        time.sleep(0.05)
+    assert pipeline._status_of("t-net") == "done"
+    assert json.loads((pipeline.run_dir("t-net") / "report.json").read_text())["author"] == "template (model unreachable)"
+    with pytest.raises(ValueError):  # a done run is not rewritten
+        pipeline.rereport("t-net")

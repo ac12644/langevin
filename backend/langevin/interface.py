@@ -57,7 +57,16 @@ def _orient(m, xyz, head_el, up):
     return (xyz - xyz[head]) @ R.T
 
 
-def build(surfactant, n_per_interface, area_A2, water_nm, vacuum_nm, ff, rd, seed):
+def _min_gap(a, b, L):
+    """Closest distance (nm) between point sets a and b, periodic in x and y with box side L."""
+    if not len(b):
+        return np.inf
+    d = a[:, None, :] - b[None, :, :]
+    d[..., :2] -= L * np.round(d[..., :2] / L)
+    return float(np.sqrt((d ** 2).sum(-1)).min())
+
+
+def build(surfactant,n_per_interface, area_A2, water_nm, vacuum_nm, ff, rd, seed):
     """Write solvated.pdb (whole system, with box) and system.xml. Returns a composition record."""
     rng = random.Random(seed)
     L = math.sqrt(n_per_interface * area_A2) / 10.0  # nm, square box
@@ -81,9 +90,18 @@ def build(surfactant, n_per_interface, area_A2, water_nm, vacuum_nm, ff, rd, see
         for up, z0 in ((True, z_top - 0.15), (False, z_bot + 0.15)):  # head just inside the water
             for i in range(n_per_interface):
                 gx, gy = (i % k + 0.5 + (0.5 if (i // k) % 2 and up else 0)) / k, (i // k + 0.5) / k
-                ang = rng.uniform(0, 2 * math.pi)
-                rz = np.array([[math.cos(ang), -math.sin(ang), 0], [math.sin(ang), math.cos(ang), 0], [0, 0, 1]])
-                c = _orient(m, xyz, spec["head"], up) @ rz.T + [gx * L, gy * L, z0]
+                placed = np.vstack(coords) if coords else np.zeros((0, 3))
+                best = (-1.0, None)
+                for _ in range(100):  # spin about z until no atom sits within 0.2 nm of a placed neighbour
+                    ang = rng.uniform(0, 2 * math.pi)
+                    rz = np.array([[math.cos(ang), -math.sin(ang), 0], [math.sin(ang), math.cos(ang), 0], [0, 0, 1]])
+                    c = _orient(m, xyz, spec["head"], up) @ rz.T + [gx * L, gy * L, z0]
+                    gap = _min_gap(c, placed, L)
+                    if gap > best[0]:
+                        best = (gap, c)
+                    if gap >= 0.2:
+                        break
+                c = best[1]
                 res = top_new.addResidue(surfactant, chain)
                 atoms = [top_new.addAtom(f"{a.GetSymbol()}{a.GetIdx() + 1}", app.Element.getBySymbol(a.GetSymbol()), res)
                          for a in m.GetAtoms()]
@@ -253,6 +271,18 @@ def analyse(rd, df, plan, control_gamma=None):
     return m
 
 
+def running_tension(df, plan, points=80):
+    """Surface tension from the start of production up to each of `points` times: has the number settled?"""
+    prod = df[df.stage == "production"].dropna(subset=["du_plus_kJmol", "du_minus_kJmol"])
+    if len(prod) < 40:
+        return {"time_ps": [], "surface_tension_mNm": []}
+    A = plan.n_per_interface * plan.area_per_molecule_A2 / 100
+    dup, dum, T = prod.du_plus_kJmol.to_numpy(), prod.du_minus_kJmol.to_numpy(), plan.temperature_K
+    ends = np.unique(np.linspace(max(20, len(prod) // 10), len(prod), points).astype(int))  # the first 10% is too noisy to plot
+    return {"time_ps": prod.time_ps.to_numpy()[ends - 1].tolist(),
+            "surface_tension_mNm": [0.5 * (surface_tension(dup[:i], A, T, 1) + surface_tension(dum[:i], A, T, -1)) for i in ends]}
+
+
 def gates(m, plan):
     from .plan import gate
     out = [gate(3, "water slab bulk density", "pass" if 0.95 <= m["water_density_centre"]["value"] <= 1.03 else "fail",
@@ -268,7 +298,15 @@ def gates(m, plan):
         f = m["desorbed_fraction"]["value"] / 100
         out.append(gate(3, "monolayer intact", "pass" if f <= 0.1 else "warn" if f <= 0.25 else "fail",
                         f"{f:.0%} of surfactants more than 1 nm inside the slab at the end (pass <= 10%) (E)"))
+    if plan is not None and plan.surfactant != "none" and "surface_pressure" not in m:
+        out.append(gate(3, "matched water control", "warn",
+                        "no finished pure-water run with the same box and settings, so surface pressure is not reported; "
+                        "run this plan with surfactant 'none', then re-run this one"))
     s = m["surface_tension"]
+    # a flat interface with gamma <= 0 is mechanically unstable (a real film would buckle or collapse);
+    # the fixed box only hides that, so the number is not a physical surface tension
+    out.append(gate(3, "positive surface tension", "pass" if s["value"] > 0 else "fail",
+                    f"{s['value']:.1f} mN/m (a flat interface needs > 0; at or below 0 the film is over-compressed)"))
     out.append(gate(4, "surface tension precision", "pass" if s["sem"] <= 2 else "warn" if s["sem"] <= 5 else "fail",
                     f"block SEM {s['sem']:.1f} mN/m (pass <= 2) (E)"))
     return out
