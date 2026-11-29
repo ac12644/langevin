@@ -16,26 +16,90 @@ Describe a simulation in a sentence. Langevin plans it, builds the system, runs 
 
 ## How it works
 
+### Architecture
+
+```mermaid
+flowchart TB
+    subgraph UI["Browser (index.html)"]
+        direction LR
+        U1["Chat and approval cards"]
+        U2["Live charts (uPlot)"]
+        U3["3D trajectory viewer (Mol*)"]
+        U4["Checks, report, files, studies"]
+    end
+
+    subgraph SRV["Server (FastAPI)"]
+        direction LR
+        API["REST API + live events (SSE)"] --> PIPE["One pipeline thread per run (pipeline.py)"]
+    end
+
+    CL["Claude API<br/>drafts plans, writes report prose"]
+    PDB["RCSB PDB<br/>protein structures"]
+
+    subgraph CODE["Code only"]
+        direction LR
+        PL["plan.py<br/>plan schema and checks"]
+        GA["gates.py<br/>system, run, statistics checks"]
+        IF["interface.py<br/>slabs, monolayers, surface tension"]
+        AN["analysis.py<br/>protein analysis"]
+        RP["report.py<br/>evidence check, methods text"]
+        RE["replicas.py<br/>studies, error bars"]
+    end
+
+    subgraph SIM["Simulation"]
+        direction LR
+        MM["OpenMM on this Mac (OpenCL)"]
+        SSH["or a GPU host over ssh"]
+    end
+
+    DB[("SQLite<br/>runs, events, approvals, studies,<br/>hash-chained audit log")]
+    FS[("Run folders<br/>structures, trajectory, metrics, report;<br/>every file hashed")]
+
+    UI <-->|"HTTP + SSE"| SRV
+    PIPE -->|"request, metrics"| CL
+    PIPE -->|"fetch"| PDB
+    PIPE --> CODE
+    PIPE -->|"approved job"| SIM
+    SIM -->|"progress, trajectory"| FS
+    CODE --> FS
+    PIPE --> DB
 ```
- your question
-      │
-      ▼
-  1. Plan       Claude turns the request into a structured study plan
-      │
-      ▼
-  2. Check      code checks the plan (force field, box size, cutoff, run length, budget)
-      │
-      ▼
-  3. Approve    you review the plan and the built system, edit or reject
-      │
-      ▼
-  4. Run        OpenMM: minimise → heat → equilibrate → production, with live charts
-      │
-      ▼
-  5. Verify     code checks the run (energy, temperature, density, convergence)
-      │
-      ▼
-  6. Report     Claude writes it; code rejects any number not traceable to a computed result
+
+The model only ever drafts text: the plan and the report prose. Everything that decides whether a result stands is code.
+
+### The run, step by step
+
+```mermaid
+flowchart TD
+    Q(["Researcher types a request in plain English"]) --> P["Claude drafts a study plan<br/>(rule-based planner without an API key)"]
+    P -.->|"request unclear"| ASK["Claude asks the researcher a question"]
+    ASK --> P
+    P --> C1{"Plan checks (code)<br/>parameter ranges, time step vs constraints,<br/>box vs cutoff, sampling, compute budget"}
+    C1 -->|"fail"| ASK
+    C1 -->|"pass"| A1{{"Researcher reviews the plan<br/>approve, edit or reject"}}
+    A1 -->|"edit"| C1
+    A1 -->|"reject"| X1(["Run stopped"])
+    A1 -->|"approve"| B["Build the system<br/>protein: fetch PDB, repair, protonate, solvate, add ions<br/>interface: water slab, surfactant monolayers, counter-ions"]
+    B --> C2{"System checks (code)<br/>net charge, box vs cutoff"}
+    C2 -->|"fail"| X2(["Nothing is run"])
+    C2 -->|"pass"| A2{{"Researcher reviews the built system<br/>3D view and a list of every change made"}}
+    A2 -->|"reject"| X1
+    A2 -->|"approve"| QU["Queue: one simulation at a time"]
+    QU --> RUN["OpenMM job, local or over ssh<br/>minimise, heat (NVT), equilibrate (NPT; NVT for slabs), production<br/>live charts while it runs"]
+    RUN --> C3{"Run checks (code)<br/>stability, configuration matches plan, minimisation,<br/>temperature, density, barostat, energy drift"}
+    C3 -->|"fail"| W(["Results withheld<br/>files kept for inspection"])
+    C3 -->|"pass"| AN["Analyse the trajectory<br/>protein: RMSD, RMSF, Rg, native contacts, DSSP, H-bonds<br/>interface: surface tension, surface pressure vs a matched water control"]
+    AN --> C4{"Physical checks (code)<br/>slab density, surface tension > 0,<br/>forward vs backward estimate, monolayer intact"}
+    C4 -->|"fail"| W
+    C4 -->|"pass"| C5["Statistics checks (code)<br/>effective samples, number of replicas<br/>(warn, never silently pass)"]
+    C5 --> R["Claude writes the report<br/>numbers only as tokens naming a computed metric"]
+    R --> C6{"Evidence check (code)<br/>every number traced to a metric"}
+    C6 -->|"fail, first time"| R
+    C6 -->|"fail again"| T["Report from a code-written template"]
+    R -.->|"Claude unreachable or declines"| T
+    C6 -->|"pass"| D(["Report ready<br/>each number links to its source file and SHA-256 hash<br/>Methods text written by code, Download all as a zip"])
+    T --> D
+    D --> S["Studies: runs that differ only in seed form a point;<br/>error bars from the spread between them"]
 ```
 
 **Ground rule:** a language model never decides whether a simulation is valid. The checks are code, they are graded by severity, and a failed check withholds the results.
